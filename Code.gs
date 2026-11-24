@@ -1,0 +1,1009 @@
+/**
+ * Quản lý trại gà — máy chủ dùng chung cho nhiều người.
+ * © Toàn bộ bản quyền thuộc Mai Xuân Lâm.
+ *
+ * Google Sheet là nơi lưu dữ liệu chung. Script này:
+ *  - Phát chính ứng dụng (file Index.html) tại địa chỉ /exec để cả nhóm cùng mở một đường dẫn.
+ *  - Cho app ĐỌC số liệu từ tab (để mọi máy luôn thấy số mới nhất của nhau).
+ *  - Cho app GHI số liệu vào tab:
+ *      E = Chết/Loại | F = Trứng nguyên | G = Đỏ | H = Trứng vỡ | I = Huỷ | M = Ghi chú
+ *    Không đụng tới các cột công thức (D, L...).
+ *  - Lưu "Số gà đầu kỳ" dùng chung trong Script Properties.
+ *  - Phân quyền (máy chủ kiểm tra từng yêu cầu):
+ *      admin = xem + sửa/xóa mọi thứ;  viewer = chỉ xem;
+ *      entry = gửi số liệu của bất kỳ ngày nào CHƯA được duyệt (không quá hôm nay) để admin duyệt; ngày đã ghi vào sổ thì không sửa được; chỉ thấy số liệu do chính mình nhập trong 7 ngày gần đây.
+ *    Cột N ghi "Người nhập" để biết ai nhập từng ngày.
+ *  - Hai tab XUẤT HÀNG và THU CHI: admin và viewer xem được, chỉ admin ghi; tài khoản nhập liệu bị từ chối.
+ */
+
+// 1) PHÂN QUYỀN — TÀI KHOẢN VÀ MẬT KHẨU QUẢN LÝ NGAY TRONG APP (Menu → Đăng nhập → "Quản lý tài khoản").
+//    Danh sách tài khoản lưu trong Script Properties (khoá 'users', mật khẩu đã mã hoá) nên dán lại Code.gs
+//    KHÔNG làm mất tài khoản, KHÔNG phải nhập lại mật khẩu.
+//    Lần chạy đầu tiên (chưa có danh sách): tự lấy các mã điền ở 4 khối dưới (bỏ qua mã mẫu "DOI-MA-...").
+//    Nếu không có quản trị viên nào thì tạo sẵn tài khoản Quản trị với mật khẩu "admin" — đăng nhập rồi đổi ngay.
+//    Sau lần đầu, 4 khối dưới KHÔNG còn tác dụng (để nguyên mã mẫu cũng được).
+//    Vai trò: Quản trị (toàn quyền) · Quản lý (như quản trị, không xem nhật ký đăng nhập, không quản lý tài khoản)
+//             · Chỉ xem · Nhập liệu (gửi số liệu chờ duyệt). Tên mỗi người không trùng nhau.
+const ADMINS = {
+  'DOI-MA-QUAN-TRI': 'Quản trị'
+};
+const MANAGERS = {
+  'DOI-MA-QUAN-LY': 'Quản lý'
+};
+const VIEWERS = {
+  'DOI-MA-XEM-1': 'Nhân viên 1',
+  'DOI-MA-XEM-2': 'Nhân viên 2'
+};
+const ENTRIES = {
+  'DOI-MA-NHAP-1': 'Nhập liệu 1'
+};
+const DEFAULT_PASS = 'admin';
+const APP_URL = 'https://maixuanlam123-star.github.io/Trang-trai-QuangNinh-1/';
+const SERVER_VERSION = '24/11/2026-a';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
+const DEFAULT_FLOCK = 38950;   // Số gà đầu kỳ mặc định khi chưa ai lưu
+
+const ROLE_KEYS = ['admin', 'mgr', 'viewer', 'entry'];
+function passHash_(salt, pass) {
+  return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + '|' + String(pass), Utilities.Charset.UTF_8));
+}
+function newSalt_() { return Utilities.getUuid().replace(/-/g, '').slice(0, 16); }
+function userMake_(name, role, pass) { const salt = newSalt_(); return { id: newSalt_(), name: name, role: role, salt: salt, hash: passHash_(salt, pass), def: pass === DEFAULT_PASS ? 1 : 0 }; }
+let usersMemo_ = null;
+function usersLoad_() {
+  if (usersMemo_) return usersMemo_;
+  const p = PropertiesService.getScriptProperties();
+  let list = null;
+  try { list = JSON.parse(p.getProperty('users') || 'null'); } catch (e) { list = null; }
+  if (!Array.isArray(list) || !list.length) {   // lần đầu: lấy từ 4 khối mã trong code (bỏ mã mẫu), thiếu quản trị thì tạo admin/admin
+    list = [];
+    const seen = {};
+    [[ADMINS, 'admin'], [MANAGERS, 'mgr'], [VIEWERS, 'viewer'], [ENTRIES, 'entry']].forEach(function (b) {
+      Object.keys(b[0]).forEach(function (code) {
+        const name = String(b[0][code] || '').trim();
+        if (!code || /^DOI-MA-/i.test(code) || !name || seen[code]) return;
+        seen[code] = 1; list.push(userMake_(name, b[1], code));
+      });
+    });
+    if (!list.some(function (u) { return u.role === 'admin'; })) list.unshift(userMake_(list.some(function (u) { return u.name === 'Quản trị'; }) ? 'Quản trị viên' : 'Quản trị', 'admin', DEFAULT_PASS));
+    p.setProperty('users', JSON.stringify(list));
+  }
+  usersMemo_ = list;
+  return list;
+}
+function usersSave_(list) { usersMemo_ = list; PropertiesService.getScriptProperties().setProperty('users', JSON.stringify(list)); }
+function roleOf_(token) {
+  const t = String(token || '');
+  if (!t) return null;
+  const list = usersLoad_();
+  for (let i = 0; i < list.length; i++) {
+    const u = list[i];
+    if (u.hash === passHash_(u.salt, t)) return { role: u.role === 'mgr' ? 'admin' : u.role, mgr: u.role === 'mgr', name: u.name, id: u.id, def: !!u.def };
+  }
+  return null;
+}
+// Quản lý tài khoản (chỉ Quản trị, không phải Quản lý) + tự đổi mật khẩu (mọi người)
+function usersAct_(who, action, body) {
+  const list = usersLoad_().slice(), clean = function (v) { return cleanText_(v, 40); };
+  const passOk = function (pw) { pw = String(pw || ''); if (pw.length < 4) return 'mật khẩu phải có ít nhất 4 ký tự.'; if (pw.length > 64) return 'mật khẩu quá dài.'; return ''; };
+  const used = function (pw, exceptId) { return list.some(function (u) { return u.id !== exceptId && u.hash === passHash_(u.salt, pw); }); };
+  const view = function () { return list.map(function (u) { return { id: u.id, name: u.name, role: u.role, def: !!u.def, me: u.id === who.id }; }); };
+  if (action === 'passChange') {
+    const me = list.find(function (u) { return u.id === who.id; }), pw = String(body.pass || '');
+    if (!me) return reject_('không thấy tài khoản.');
+    const e = passOk(pw); if (e) return reject_(e);
+    if (pw === DEFAULT_PASS) return reject_('hãy chọn mật khẩu khác "' + DEFAULT_PASS + '".');
+    if (used(pw, me.id)) return reject_('mật khẩu này trùng với tài khoản khác, hãy chọn mật khẩu khác.');
+    me.salt = newSalt_(); me.hash = passHash_(me.salt, pw); me.def = 0; usersSave_(list);
+    return out_({ ok: true });
+  }
+  if (who.role !== 'admin' || who.mgr) return out_({ ok: false, error: 'Chỉ quản trị viên mới quản lý được tài khoản.' });
+  if (action === 'usersList') return out_({ ok: true, users: view() });
+  if (action === 'userSave') {
+    const u = body.user || {}, name = clean(u.name), role = ROLE_KEYS.indexOf(u.role) >= 0 ? u.role : '', pw = String(u.pass || '');
+    if (!name) return reject_('chưa nhập tên.');
+    if (!role) return reject_('vai trò không hợp lệ.');
+    const cur = u.id ? list.find(function (x) { return x.id === u.id; }) : null;
+    if (u.id && !cur) return reject_('không thấy tài khoản (có thể đã bị xoá).');
+    if (list.some(function (x) { return x !== cur && x.name.toLowerCase() === name.toLowerCase(); })) return reject_('tên "' + name + '" đã có, mỗi người một tên riêng.');
+    if (!cur && !pw) return reject_('chưa nhập mật khẩu cho tài khoản mới.');
+    if (pw) { const e = passOk(pw); if (e) return reject_(e); if (used(pw, cur ? cur.id : '')) return reject_('mật khẩu này trùng với tài khoản khác, hãy chọn mật khẩu khác.'); }
+    if (cur && cur.role === 'admin' && role !== 'admin' && list.filter(function (x) { return x.role === 'admin'; }).length < 2) return reject_('phải còn ít nhất một quản trị viên.');
+    if (cur) { cur.name = name; cur.role = role; if (pw) { cur.salt = newSalt_(); cur.hash = passHash_(cur.salt, pw); cur.def = pw === DEFAULT_PASS ? 1 : 0; } }
+    else list.push(userMake_(name, role, pw));
+    usersSave_(list);
+    return out_({ ok: true, users: view() });
+  }
+  if (action === 'userDel') {
+    const cur = list.find(function (x) { return x.id === String(body.id || ''); });
+    if (!cur) return reject_('không thấy tài khoản.');
+    if (cur.id === who.id) return reject_('không xoá được chính tài khoản đang đăng nhập.');
+    if (cur.role === 'admin' && list.filter(function (x) { return x.role === 'admin'; }).length < 2) return reject_('phải còn ít nhất một quản trị viên.');
+    usersSave_(list.filter(function (x) { return x !== cur; }));
+    return out_({ ok: true, users: list.filter(function (x) { return x !== cur; }).map(function (u) { return { id: u.id, name: u.name, role: u.role, def: !!u.def, me: u.id === who.id }; }) });
+  }
+  return reject_('thao tác không hợp lệ.');
+}
+
+// 2) Tên tab và vị trí cột.
+const SHEET_NAME = 'TRANG TRẠI Q.NINH-QB';
+const FIRST_ROW = 3;
+const COL = { date: 1, deaths: 5, white: 6, red: 7, broken: 8, huy: 9, notes: 13, by: 14 };
+const TZ_VN = 'Asia/Ho_Chi_Minh';
+
+// ===== Bộ nhớ đệm (CacheService) =====
+// Đọc Google Sheet rất chậm (vài giây), nên kết quả đọc được nhớ lại ~45 giây và dùng chung cho mọi người.
+// Mỗi lần ai đó GHI (qua app) thì đổi "đời" bộ nhớ đệm -> mọi người thấy số mới ngay.
+// Nếu bạn sửa thẳng trong Google Sheet, app sẽ thấy sau tối đa ~45 giây.
+const CACHE_SECONDS = 45;
+function cacheGen_() {
+  try {
+    const c = CacheService.getScriptCache(); let g = c.get('gen');
+    if (!g) { g = String(Date.now()); c.put('gen', g, 21600); }
+    return g;
+  } catch (e) { return '0'; }
+}
+function bumpGen_() { try { CacheService.getScriptCache().put('gen', String(Date.now()) + Math.floor(Math.random() * 1000), 21600); } catch (e) { /* bỏ qua */ } }
+// Ai đó sửa thẳng trong Google Sheet -> đổi đời bộ nhớ đệm ngay để app thấy số mới (Google tự gọi hàm này mỗi lần sửa ô bằng tay)
+function onEdit(e) { bumpGen_(); }
+function cacheGet_(name, gen) {
+  try {
+    const c = CacheService.getScriptCache(), k = name + gen, n = Number(c.get(k + '#n'));
+    if (!n) return null;
+    const keys = []; for (let i = 0; i < n; i++) keys.push(k + '#' + i);
+    const m = c.getAll(keys); let text = '';
+    for (let i = 0; i < n; i++) { const part = m[k + '#' + i]; if (part === undefined || part === null) return null; text += part; }
+    return JSON.parse(text);
+  } catch (e) { return null; }
+}
+function cachePut_(name, gen, obj) {
+  try {
+    const text = JSON.stringify(obj), k = name + gen, put = {}, size = 30000; let n = 0;
+    for (let i = 0; i < text.length; i += size) put[k + '#' + (n++)] = text.slice(i, i + size);
+    put[k + '#n'] = String(n);
+    CacheService.getScriptCache().putAll(put, CACHE_SECONDS);
+  } catch (e) { /* quá lớn hoặc lỗi: bỏ qua, lần sau đọc lại Sheet */ }
+}
+// Khối số liệu tab trứng (ngày + cột E..N) đọc từ Sheet hoặc từ bộ nhớ đệm
+function listRaw_(ss, sheet) {
+  const gen = cacheGen_(), hit = cacheGet_('listRaw', gen);
+  if (hit) return hit;
+  const d = readDates_(ss, sheet);
+  const block = d.count ? sheet.getRange(FIRST_ROW, COL.deaths, d.count, COL.by - COL.deaths + 1).getValues() : [];
+  const raw = { count: d.count, keys: d.keys, block: block };
+  cachePut_('listRaw', gen, raw);
+  return raw;
+}
+
+function todayVn_() { return Utilities.formatDate(new Date(), TZ_VN, 'yyyy-MM-dd'); }
+function addDays_(iso, n) {
+  const d = new Date(iso + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + n);
+  return Utilities.formatDate(d, 'UTC', 'yyyy-MM-dd');
+}
+function loadSubs_(props) {
+  try { const s = JSON.parse(props.getProperty('submissions') || '{}'); return s && typeof s === 'object' ? s : {}; } catch (err) { return {}; }
+}
+// Các ngày ĐÃ có số liệu trong sổ (đã được duyệt / quản trị viên đã nhập): tài khoản nhập liệu không được sửa nữa.
+// Lưu trong Script Properties 'lockedDates' để đường nhanh không phải mở Sheet; làm mới mỗi lần 'list', cập nhật khi duyệt.
+function lockedFrom_(dates, block) {
+  const out = [];
+  block.forEach(function (r, i) {
+    const key = dates.keys[i], white = r[COL.white - COL.deaths];
+    if (key && white !== '' && white !== null && isFinite(Number(white))) out.push(key);
+  });
+  return out;
+}
+function loadLocked_(props) {
+  const raw = props.getProperty('lockedDates');
+  if (raw === null) {
+    const ss = SpreadsheetApp.getActiveSpreadsheet(), sheet = ss.getSheetByName(SHEET_NAME);
+    if (!sheet) return [];
+    const dates = readDates_(ss, sheet);
+    const block = dates.count ? sheet.getRange(FIRST_ROW, COL.deaths, dates.count, COL.by - COL.deaths + 1).getValues() : [];
+    const list = lockedFrom_(dates, block);
+    props.setProperty('lockedDates', JSON.stringify(list));
+    return list;
+  }
+  try { const a = JSON.parse(raw); return Array.isArray(a) ? a : []; } catch (err) { return []; }
+}
+function saveSubs_(props, subs) { props.setProperty('submissions', JSON.stringify(subs)); props.setProperty('subsVer', String((Number(props.getProperty('subsVer')) || 0) + 1)); }
+// Kiểm tra số liệu nhập liệu gửi lên; trả về chuỗi lỗi hoặc ''
+function checkEntry_(sheet, row, r) {
+  const v = [r.whiteEggs, r.redEggs, r.brokenEggs, r.deaths].map(Number);
+  if (v.some(function (x) { return !isFinite(x) || x < 0 || x > 1000000; })) return 'số liệu không hợp lệ.';
+  const prevFlock = row - 1 >= FIRST_ROW ? Number(sheet.getRange(row - 1, 4).getValue()) : NaN;
+  if (isFinite(prevFlock) && v[3] > prevFlock) return 'số gà chết lớn hơn số gà hiện có (' + prevFlock + ').';
+  return '';
+}
+// Ghi một bản nhập liệu đã được duyệt vào sổ: chỉ Chết / Trứng nguyên / Đỏ / Vỡ + ghi chú + người nhập (giữ cột Huỷ)
+function writeEntryRow_(sheet, row, r, by) {
+  if (!String(sheet.getRange(2, COL.by).getValue() || '').trim()) sheet.getRange(2, COL.by).setValue('Người nhập');
+  if (!String(sheet.getRange(2, COL.notes).getValue() || '').trim()) sheet.getRange(2, COL.notes).setValue('Ghi chú');
+  sheet.getRange(row, COL.deaths, 1, 4).setValues([[Math.floor(Number(r.deaths)), Math.floor(Number(r.whiteEggs)), Math.floor(Number(r.redEggs)) || '', Math.floor(Number(r.brokenEggs)) || '']]);
+  sheet.getRange(row, COL.notes).setValue(String(r.notes || '').slice(0, 240));
+  sheet.getRange(row, COL.by).setValue(by);
+  SpreadsheetApp.flush();
+}
+function reject_(message) { return out_({ ok: false, error: 'Không được lưu: ' + message }); }
+
+function out_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// Mở địa chỉ /exec trên trình duyệt -> hiện ứng dụng. Có ?token=... -> kiểm tra kết nối.
+function doGet(e) {
+  const params = (e && e.parameter) || {};
+  if (params.token !== undefined) return handle_(params.token, { action: 'ping' });
+  let page;
+  try { page = HtmlService.createHtmlOutputFromFile('Index').getContent(); }
+  catch (err) { return HtmlService.createHtmlOutput('<meta http-equiv="refresh" content="0;url=' + APP_URL + '"><a href="' + APP_URL + '">Mở Quản lý trại gà</a>'); }   // máy chủ không chứa trang: chuyển sang GitHub Pages
+  const html = page
+    .replace("const DEFAULT_SYNC_URL = '';", "const DEFAULT_SYNC_URL = '" + ScriptApp.getService().getUrl() + "';");
+  return HtmlService.createHtmlOutput(html)
+    .setTitle('Quản lý trại gà')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+function doPost(e) {
+  let body;
+  try {
+    body = JSON.parse(e.postData.contents);
+  } catch (err) {
+    return out_({ ok: false, error: 'Dữ liệu gửi lên không hợp lệ' });
+  }
+  return handle_(body.token, body);
+}
+
+function num_(v) {
+  const n = Math.floor(Number(v));
+  return isFinite(n) && n > 0 ? n : 0;
+}
+
+function pad_(n) { return (n < 10 ? '0' : '') + n; }
+
+// Chọn múi giờ mà ô ngày hiển thị đúng 00:00 (tránh lệch ngày do khác múi giờ giữa Sheet và script).
+function pickTz_(ss, dateValues) {
+  const sample = dateValues.filter(function (v) { return v instanceof Date; })[0];
+  const candidates = [ss.getSpreadsheetTimeZone(), Session.getScriptTimeZone(), 'Asia/Ho_Chi_Minh', 'UTC'];
+  if (!sample) return candidates[0];
+  for (let i = 0; i < candidates.length; i++) {
+    if (Utilities.formatDate(sample, candidates[i], 'HH:mm') === '00:00') return candidates[i];
+  }
+  return candidates[0];
+}
+
+// Chuyển giá trị ô ở cột A thành 'yyyy-MM-dd' (nhận ô ngày thật, số seri, hoặc chữ dd/mm/yyyy).
+function keyOf_(value, display, tz) {
+  if (value instanceof Date) return Utilities.formatDate(value, tz, 'yyyy-MM-dd');
+  if (typeof value === 'number' && value > 30000 && value < 80000) {
+    const d = new Date(Date.UTC(1899, 11, 30) + Math.round(value) * 86400000);
+    return d.getUTCFullYear() + '-' + pad_(d.getUTCMonth() + 1) + '-' + pad_(d.getUTCDate());
+  }
+  const text = String(display || value || '').trim();
+  let m = text.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})/);
+  if (m) return m[3] + '-' + pad_(Number(m[2])) + '-' + pad_(Number(m[1]));
+  m = text.match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})/);
+  if (m) return m[1] + '-' + pad_(Number(m[2])) + '-' + pad_(Number(m[3]));
+  return null;
+}
+
+function readDates_(ss, sheet) {
+  const count = Math.max(0, sheet.getLastRow() - FIRST_ROW + 1);
+  const range = count ? sheet.getRange(FIRST_ROW, COL.date, count, 1) : null;
+  const values = range ? range.getValues() : [];
+  const displays = range ? range.getDisplayValues() : [];
+  const tz = pickTz_(ss, values.map(function (r) { return r[0]; }));
+  const rowOf = {};
+  const keys = [];
+  values.forEach(function (r, i) {
+    const key = keyOf_(r[0], displays[i][0], tz);
+    keys.push(key);
+    if (key && !rowOf[key]) rowOf[key] = FIRST_ROW + i;
+  });
+  return { count: count, rowOf: rowOf, keys: keys, values: values, displays: displays, tz: tz };
+}
+
+// ===== Hai tab mới: XUẤT HÀNG và THU CHI (chỉ admin và viewer xem được; chỉ admin ghi) =====
+const SHEET_SALES = 'XUẤT HÀNG';
+const SHEET_FIN = 'THU CHI';
+// XUẤT HÀNG: A ngày | B trứng trắng | C đơn giá | D tiền trắng | E trứng vỡ | F trứng đỏ | G đơn giá đỏ | H tiền đỏ | I tổng tiền | K..N bảng theo đợt, O tên đợt
+// THU CHI:  chi = A ngày, B nội dung, C thành tiền, D mục chi phí;  thu = F ngày, G nội dung, H thành tiền;  góp vốn = I..L (công thức, chỉ đọc)
+const FIN_ACTIONS = { finList: 0, labList: 0, labFile: 0, labAdd: 1, labDel: 1, salesSet: 1, periodSet: 1, periodClear: 1, finAdd: 1, finEdit: 1, finClear: 1, tcCfgSet: 1 };
+
+function dateKeyAny_(v, tz) {
+  if (v instanceof Date) return Utilities.formatDate(v, tz, 'yyyy-MM-dd');
+  return keyOf_(v, '', tz);
+}
+// Số trứng trắng / đỏ từng ngày ở tab TRANG TRẠI (nguồn của cột Số lượng ở tab XUẤT HÀNG)
+function farmEggs_(ss, tz) {
+  const sh = ss.getSheetByName(SHEET_NAME), map = {};
+  if (!sh) return map;
+  const n = Math.max(0, sh.getLastRow() - FIRST_ROW + 1);
+  if (!n) return map;
+  sh.getRange(FIRST_ROW, 1, n, COL.red).getValues().forEach(function (x) {
+    const k = dateKeyAny_(x[0], tz);
+    if (!k || map[k]) return;
+    const w = Number(x[COL.white - 1]), r = Number(x[COL.red - 1]);
+    if ((isFinite(w) && w > 0) || (isFinite(r) && r > 0)) map[k] = { white: isFinite(w) ? Math.round(w) : 0, red: isFinite(r) ? Math.round(r) : 0 };
+  });
+  return map;
+}
+// ===== Tự nối cột Số lượng (trắng, đỏ) của tab XUẤT HÀNG với số trứng ở tab TRANG TRẠI =====
+// Ô số lượng đang trống / bằng 0 / nối sai dòng -> đặt công thức tra theo NGÀY sang tab TRANG TRẠI (Sheet tự cập nhật, không phụ thuộc app).
+// Nếu công thức không ra đúng số (ví dụ ngày ở hai tab khác kiểu) -> ghi thẳng số và đánh dấu ghi chú để lần sau tự cập nhật.
+const AUTO_NOTE = 'Tự lấy từ tab TRANG TRẠI';
+function salesQtyFormula_(row, farmCol) {
+  const s = "'" + SHEET_NAME.replace(/'/g, "''") + "'!", look = 'INDEX(' + s + '$' + farmCol + ':$' + farmCol + ';MATCH($A' + row + ';' + s + '$A:$A;0))';
+  return '=IFERROR(IF(' + look + '>0;' + look + ';"");"")';
+}
+function salesLinkPlan_(v, f, notes, eggs, tz, today) {
+  let pre = true; try { pre = PropertiesService.getScriptProperties().getProperty('qtyPre') !== '0'; } catch (e) { /* mặc định bật */ }
+  const plan = [], lo = shiftKey_(today, -7), hi = shiftKey_(today, 45);
+  v.forEach(function (x, i) {
+    const key = dateKeyAny_(x[0], tz);
+    if (!key) return;
+    const fe = eggs[key];
+    [[1, 'white'], [5, 'red']].forEach(function (p) {
+      const idx = p[0], want = fe ? fe[p[1]] : 0, cur = x[idx], fx = String(f[i][idx] || ''), curN = cur === '' || cur === null ? 0 : Number(cur);
+      const isAuto = fx.indexOf('MATCH(') >= 0;
+      if (fx) {
+        if (want > 0 && curN !== want) {
+          if (isAuto) plan.push({ i: i, idx: idx, want: want, mode: 'value' });
+          else if (!curN) plan.push({ i: i, idx: idx, want: want, mode: 'formula' });
+        }
+      } else if (cur === '' || cur === null || curN === 0) {
+        if (want > 0 || (pre && key >= lo && key <= hi)) plan.push({ i: i, idx: idx, want: want, mode: 'formula' });
+      } else if (String(notes[i][idx] || '') === AUTO_NOTE && want > 0 && curN !== want) {
+        plan.push({ i: i, idx: idx, want: want, mode: 'value' });
+      }
+    });
+  });
+  return plan;
+}
+function shiftKey_(key, days) {
+  const d = new Date(Date.UTC(+key.slice(0, 4), +key.slice(5, 7) - 1, +key.slice(8, 10)) + days * 86400000);
+  return d.toISOString().slice(0, 10);
+}
+// Đọc tab XUẤT HÀNG, sửa các ô số lượng lệch; trả về số ô đã sửa. Gọi khi đang giữ khóa ghi.
+function salesRelink_(ss, sheet, tz) {
+  const n = Math.max(0, sheet.getLastRow() - FIRST_ROW + 1);
+  if (!n) return 0;
+  const rng = sheet.getRange(FIRST_ROW, 1, n, 7);
+  const plan = salesLinkPlan_(rng.getValues(), rng.getFormulas(), rng.getNotes(), farmEggs_(ss, tz), tz, todayVn_());
+  if (!plan.length) return 0;
+  const cell = function (a) { return sheet.getRange(FIRST_ROW + a.i, a.idx + 1); };
+  const fmt = function (c, a) { try { sheet.getRange(FIRST_ROW, a.idx + 1).copyTo(c, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false); } catch (e) { c.setNumberFormat('#,##0'); } };
+  const asValue = function (a) { const c = cell(a); c.setValue(a.want); c.setNote(AUTO_NOTE); fmt(c, a); };
+  plan.forEach(function (a) {
+    if (a.mode === 'value') { asValue(a); return; }
+    const c = cell(a); c.setFormula(salesQtyFormula_(FIRST_ROW + a.i, a.idx === 1 ? 'F' : 'G')); if (a.want > 0) { c.setNote(''); fmt(c, a); }
+  });
+  SpreadsheetApp.flush();
+  // kiểm tra lại: công thức phải ra đúng số trứng của ngày đó, không thì ghi thẳng số
+  const after = sheet.getRange(FIRST_ROW, 1, n, 7).getValues();
+  plan.forEach(function (a) {
+    if (a.mode !== 'formula') return;
+    const got = after[a.i][a.idx];
+    if (a.want > 0 && Number(got) !== a.want) asValue(a);
+    else if (a.want === 0 && got !== '' && got !== null && Number(got) !== 0) {   // công thức báo lỗi -> bỏ, và thôi không đặt sẵn công thức nữa
+      cell(a).clearContent(); try { PropertiesService.getScriptProperties().setProperty('qtyPre', '0'); } catch (e) { /* bỏ qua */ }
+    }
+  });
+  SpreadsheetApp.flush();
+  return plan.length;
+}
+function money_(v) { const n = Number(v); return isFinite(n) ? Math.round(n) : 0; }
+function cleanText_(v, n) { return String(v == null ? '' : v).replace(/[\r\n\t]+/g, ' ').trim().slice(0, n); }
+function dateCell_(iso, ss) {
+  const tz = ss.getSpreadsheetTimeZone();
+  return Utilities.parseDate(iso + ' 12:00:00', tz, 'yyyy-MM-dd HH:mm:ss');
+}
+function lastRowOf_(sheet, cols) {
+  const n = Math.max(0, sheet.getLastRow() - FIRST_ROW + 1);
+  if (!n) return FIRST_ROW - 1;
+  const vals = sheet.getRange(FIRST_ROW, 1, n, 8).getValues();
+  let last = FIRST_ROW - 1;
+  vals.forEach(function (r, i) { if (cols.some(function (c) { return r[c - 1] !== '' && r[c - 1] !== null; })) last = FIRST_ROW + i; });
+  return last;
+}
+
+function finList_(ss, who, fresh) {
+  const gen = cacheGen_(), hit = fresh ? null : cacheGet_('finList', gen);
+  if (hit) { hit.role = who.role; hit.today = todayVn_(); return out_(hit); }
+  const res = finListBuild_(ss, who);
+  if (res && res.ok) cachePut_('finList', gen, res);
+  return out_(res);
+}
+function finListBuild_(ss, who) {
+  const sales = ss.getSheetByName(SHEET_SALES), fin = ss.getSheetByName(SHEET_FIN);
+  if (!sales || !fin) return { ok: false, error: 'Không thấy tab "' + SHEET_SALES + '" hoặc "' + SHEET_FIN + '" trong file' };
+  const tz = ss.getSpreadsheetTimeZone();
+  const out = { ok: true, role: who.role, sales: [], periods: [], periodTotal: null, chi: [], thu: [], holders: [], today: todayVn_(), tcCfg: tcCfgRead_() };
+
+  const sn = Math.max(0, sales.getLastRow() - FIRST_ROW + 1);
+  if (sn) {
+    let r = sales.getRange(FIRST_ROW, 1, sn, 15), v = r.getValues(), f = r.getFormulas();
+    let notes = sales.getRange(FIRST_ROW, 1, sn, 7).getNotes();
+    // tab XUẤT HÀNG có ô số lượng lệch với tab TRANG TRẠI -> sửa ngay trong Sheet rồi đọc lại
+    try {
+      if (salesLinkPlan_(v, f, notes, farmEggs_(ss, tz), tz, todayVn_()).length) {
+        const lock = LockService.getScriptLock(), had = lock.hasLock();
+        if (had || lock.tryLock(8000)) {
+          try { salesRelink_(ss, sales, tz); } finally { if (!had) lock.releaseLock(); }
+          r = sales.getRange(FIRST_ROW, 1, sn, 15); v = r.getValues(); f = r.getFormulas(); notes = sales.getRange(FIRST_ROW, 1, sn, 7).getNotes();
+        }
+      }
+    } catch (e) { /* không sửa được thì vẫn trả số liệu, app tự lấy số trứng từ tab TRANG TRẠI */ }
+    const lab = sales.getRange(FIRST_ROW, 12, sn, 1).getDisplayValues();
+    const dateOfRow = {};
+    v.forEach(function (x, i) { const k = dateKeyAny_(x[0], tz); if (k) dateOfRow[FIRST_ROW + i] = k; });
+    // Bảng thống kê theo đợt ở bên phải tab (K: STT, L: ngày, M: số quả, N: thành tiền) — chỉ đọc
+    v.forEach(function (x, i) {
+      const label = String(lab[i][0] || '').trim();
+      if (!label && (x[12] === '' || x[12] === null)) return;
+      const m = String(f[i][12] || '').match(/sum\(\s*B(\d+)\s*:\s*B(\d+)\s*\)/i);
+      out.periods.push({ row: FIRST_ROW + i, stt: x[10] === '' ? '' : String(x[10]), label: label, qty: money_(x[12]), amount: money_(x[13]), name: String(x[14] || '').trim(),
+        from: m ? (dateOfRow[+m[1]] || '') : '', to: m ? (dateOfRow[+m[2]] || '') : '', open: /-\s*$/.test(label) });
+    });
+    const pt = sales.getRange(2, 13, 1, 2).getValues()[0];
+    if (pt[0] !== '' || pt[1] !== '') out.periodTotal = { qty: money_(pt[0]), amount: money_(pt[1]) };
+    const eggs = farmEggs_(ss, tz);
+    v.forEach(function (x, i) {
+      const key = dateKeyAny_(x[0], tz);
+      if (!key) return;
+      // ô số lượng trống (chưa có số, hoặc công thức không ra kết quả) thì lấy số trứng của ngày đó từ tab TRANG TRẠI
+      const fe = eggs[key] || { white: 0, red: 0 };
+      const qty = (x[1] === '' || Number(x[1]) === 0) && fe.white > 0 ? fe.white : money_(x[1]), red = (x[5] === '' || Number(x[5]) === 0) && fe.red > 0 ? fe.red : money_(x[5]);
+      out.sales.push({
+        row: FIRST_ROW + i, date: key, qty: qty, price: money_(x[2]), broken: money_(x[4]), red: red, redPrice: money_(x[6]),
+        qtyLinked: !!f[i][1] || notes[i][1] === AUTO_NOTE, redLinked: !!f[i][5] || notes[i][5] === AUTO_NOTE
+      });
+    });
+  }
+
+  const fn = Math.max(0, fin.getLastRow() - FIRST_ROW + 1);
+  if (fn) {
+    const r = fin.getRange(FIRST_ROW, 1, fn, 12), v = r.getValues(), d = r.getDisplayValues();
+    v.forEach(function (x, i) {
+      const row = FIRST_ROW + i;
+      if (x[2] !== '' && x[2] !== null && isFinite(Number(x[2])) && (String(x[1]).trim() || Number(x[2]))) {
+        out.chi.push({ row: row, date: dateKeyAny_(x[0], tz) || '', dateText: String(d[i][0] || ''), text: String(x[1] || ''), amount: money_(x[2]), cat: String(x[3] || '').trim() });
+      }
+      if (x[7] !== '' && x[7] !== null && isFinite(Number(x[7])) && (String(x[6]).trim() || Number(x[7]))) {
+        out.thu.push({ row: row, date: dateKeyAny_(x[5], tz) || '', dateText: String(d[i][5] || ''), text: String(x[6] || ''), amount: money_(x[7]) });
+      }
+    });
+    // Bảng góp vốn (I..L, hàng 3..): chỉ đọc kết quả công thức
+    for (let i = 0; i < Math.min(v.length, 12); i++) {
+      const name = String(v[i][8] || '').trim();
+      if (!name || /^total$/i.test(name)) continue;
+      if (v[i][9] === '' || !isFinite(Number(v[i][9]))) continue;
+      out.holders.push({ name: name, total: money_(v[i][9]), pct: Math.round(Number(v[i][10]) * 100) / 100, share: money_(v[i][11]) });
+    }
+    const top = fin.getRange(1, 1, 1, 10).getValues()[0];
+    out.sheetTotals = { chi: money_(top[2]), thu: money_(top[7]), left: money_(top[9]) };
+  }
+  return out;
+}
+
+// ===== Tab XÉT NGHIỆM (kết quả xét nghiệm kháng thể HI: AI, ND...) =====
+// Tự tạo tab khi có kết quả đầu tiên. Mỗi dòng một kết quả; có thể xem/sửa thẳng trong Sheet.
+const SHEET_LAB = 'XÉT NGHIỆM';
+const LAB_FOLDER = 'Trại gà - Phiếu xét nghiệm';   // thư mục Google Drive chứa tệp PDF/ảnh gốc
+const LAB_HEAD = ['Mã', 'Ngày lấy mẫu', 'Ngày trả KQ', 'Loại XN', 'Mã mẫu lab', 'Nơi gửi', 'Nhà/đàn', 'Tuổi (tuần)', 'Vaccine', 'Ngày chủng cuối', 'Ngày sau chủng', 'Số mẫu', 'GMT', 'CV %', '% đạt', 'Phân bố hiệu giá', 'Ghi chú', 'Người nhập', 'Tệp gốc (Drive)'];
+function labSheet_(ss, create) {
+  let sh = ss.getSheetByName(SHEET_LAB);
+  if (!sh && create) {
+    sh = ss.insertSheet(SHEET_LAB);
+    sh.getRange(1, 1, 1, LAB_HEAD.length).setValues([LAB_HEAD]);
+    try { sh.setFrozenRows(1); sh.getRange(1, 1, 1, LAB_HEAD.length).setFontWeight('bold'); } catch (e) { /* bỏ qua */ }
+  }
+  return sh;
+}
+function labList_(ss, who, fresh) {
+  const gen = cacheGen_(), hit = fresh ? null : cacheGet_('labList', gen);
+  if (hit) { hit.role = who.role; hit.today = todayVn_(); return out_(hit); }
+  const sh = labSheet_(ss, false), tz = ss.getSpreadsheetTimeZone(), labs = [];
+  const n = sh ? Math.max(0, sh.getLastRow() - 1) : 0;
+  if (n) {
+    sh.getRange(2, 1, n, LAB_HEAD.length).getValues().forEach(function (x, i) {
+      if (!String(x[0] || '').trim() || !dateKeyAny_(x[1], tz)) return;
+      let dist = {}; try { const d = JSON.parse(String(x[15] || '{}')); if (d && typeof d === 'object') dist = d; } catch (e) { dist = {}; }
+      const f = function (v) { const z = Number(v); return v === '' || v === null || !isFinite(z) ? null : z; };
+      labs.push({ row: 2 + i, id: String(x[0]), sampleDate: dateKeyAny_(x[1], tz) || '', reportDate: dateKeyAny_(x[2], tz) || '', type: String(x[3] || ''), labCode: String(x[4] || ''), farm: String(x[5] || ''), house: String(x[6] || ''),
+        age: f(x[7]) || 0, vaccine: String(x[8] || ''), lastVac: dateKeyAny_(x[9], tz) || '', dpv: f(x[10]) || 0, n: f(x[11]) || 0, gmt: f(x[12]), cv: f(x[13]), pctOk: f(x[14]), dist: dist, note: String(x[16] || ''), by: String(x[17] || ''), file: String(x[18] || '') ? 1 : 0 });
+    });
+  }
+  const res = { ok: true, labs: labs, role: who.role, today: todayVn_() };
+  cachePut_('labList', gen, res);
+  return out_(res);
+}
+function labWrite_(ss, who, action, body) {
+  if (action === 'labDel') {
+    const sh = labSheet_(ss, false), id = String(body.id || ''), n = sh ? Math.max(0, sh.getLastRow() - 1) : 0;
+    if (!id || !n) return reject_('không thấy kết quả cần xóa.');
+    const ids = sh.getRange(2, 1, n, 1).getValues();
+    for (let i = 0; i < n; i++) if (String(ids[i][0]) === id) { sh.getRange(2 + i, 1, 1, LAB_HEAD.length).clearContent(); return out_({ ok: true, row: 2 + i }); }
+    return reject_('không thấy kết quả cần xóa (có thể đã xóa).');
+  }
+  const items = (Array.isArray(body.items) ? body.items : (body.lab ? [body.lab] : [])).slice(0, 20);
+  if (!items.length) return reject_('chưa có kết quả nào để lưu.');
+  const tz = ss.getSpreadsheetTimeZone(), clean = [];
+  for (let k = 0; k < items.length; k++) {
+    const it = items[k] || {}, tag = items.length > 1 ? ' (kết quả ' + (k + 1) + ')' : '';
+    const sd = String(it.sampleDate || ''), rd = String(it.reportDate || ''), lv = String(it.lastVac || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(sd)) return reject_('ngày lấy mẫu không hợp lệ' + tag + '.');
+    if ((rd && !/^\d{4}-\d{2}-\d{2}$/.test(rd)) || (lv && !/^\d{4}-\d{2}-\d{2}$/.test(lv))) return reject_('ngày không hợp lệ' + tag + '.');
+    const type = cleanText_(it.type, 16).toUpperCase();
+    if (!type) return reject_('chưa chọn loại xét nghiệm' + tag + '.');
+    const dist = {}, dk = Object.keys(it.dist && typeof it.dist === 'object' ? it.dist : {});
+    for (let j = 0; j < dk.length; j++) { const t = Number(dk[j]), c = Number(it.dist[dk[j]]); if (isFinite(t) && t >= 0 && t <= 20 && isFinite(c) && c > 0 && c <= 1000) dist[Math.round(t)] = Math.round(c); }
+    const num = function (v, max) { if (v === '' || v === null || v === undefined) return ''; const z = Number(v); return isFinite(z) && z >= 0 && z <= max ? Math.round(z * 100) / 100 : ''; };
+    const gmt = num(it.gmt, 20);
+    if (gmt === '' && !Object.keys(dist).length) return reject_('cần có GMT hoặc phân bố hiệu giá' + tag + '.');
+    clean.push({ sd: sd, rd: rd, lv: lv, type: type, code: cleanText_(it.labCode, 40), farm: cleanText_(it.farm, 120), house: cleanText_(it.house, 60), age: num(it.age, 200), vaccine: cleanText_(it.vaccine, 80),
+      dpv: num(it.dpv, 2000), n: num(it.n, 1000), gmt: gmt, cv: num(it.cv, 200), pctOk: num(it.pctOk, 100), dist: JSON.stringify(dist), note: cleanText_(it.note, 200), fk: it.fileK === undefined || it.fileK === null ? '' : String(it.fileK) });
+  }
+  const fileIds = {}; let fileErr = '';
+  (Array.isArray(body.files) ? body.files : []).slice(0, 10).forEach(function (f) {   // lưu tệp gốc (PDF/ảnh) vào Google Drive để xem lại
+    if (fileErr || !f || !f.b64 || String(f.b64).length > 14e6) return;
+    try { fileIds[String(f.k)] = labFolder_().createFile(Utilities.newBlob(Utilities.base64Decode(String(f.b64)), cleanText_(f.mime, 80) || 'application/octet-stream', cleanText_(f.name, 120) || 'phieu-xet-nghiem')).getId(); }
+    catch (e) { fileErr = 'Chưa lưu được tệp gốc vào Google Drive (' + (e && e.message || e) + '). Trong Apps Script hãy chạy hàm capQuyenDrive một lần để cấp quyền.'; }
+  });
+  const sh = labSheet_(ss, true), n = Math.max(0, sh.getLastRow() - 1), all = n ? sh.getRange(2, 1, n, LAB_HEAD.length).getValues() : [];
+  if (Object.keys(fileIds).length) try { if (!String(sh.getRange(1, LAB_HEAD.length).getValue() || '')) sh.getRange(1, LAB_HEAD.length).setValue(LAB_HEAD[LAB_HEAD.length - 1]); } catch (e) { /* bỏ qua */ }
+  let last = 1; all.forEach(function (x, i) { if (String(x[0] || '').trim()) last = 2 + i; });
+  const saved = [];
+  clean.forEach(function (c) {
+    let row = 0, id = '';
+    if (c.code) for (let i = 0; i < all.length; i++) {   // cùng mã mẫu + loại + nhà: ghi đè, không nhân đôi
+      const x = all[i];
+      if (String(x[0] || '').trim() && String(x[4]) === c.code && String(x[3]).toUpperCase() === c.type && String(x[6]).toLowerCase().replace(/\s+/g, '') === c.house.toLowerCase().replace(/\s+/g, '')) { row = 2 + i; id = String(x[0]); break; }
+    }
+    const updated = !!row;
+    if (!row) { row = ++last; id = Utilities.formatDate(new Date(), TZ_VN, 'yyMMddHHmmss') + row; }
+    sh.getRange(row, 1, 1, LAB_HEAD.length).setValues([[id, dateCell_(c.sd, ss), c.rd ? dateCell_(c.rd, ss) : '', c.type, c.code, c.farm, c.house, c.age, c.vaccine, c.lv ? dateCell_(c.lv, ss) : '', c.dpv, c.n, c.gmt, c.cv, c.pctOk, c.dist, c.note, who.name, (c.fk !== '' && fileIds[c.fk]) || (updated ? String(all[row - 2][18] || '') : '')]]);
+    try { sh.getRange(row, 2, 1, 2).setNumberFormat('dd/MM/yyyy'); sh.getRange(row, 10).setNumberFormat('dd/MM/yyyy'); } catch (e) { /* bỏ qua */ }
+    saved.push({ id: id, row: row, updated: updated });
+    all[row - 2] = [id, '', '', c.type, c.code, '', c.house];
+  });
+  return out_({ ok: true, saved: saved, fileErr: fileErr });
+}
+function labFolder_() {
+  const it = DriveApp.getFoldersByName(LAB_FOLDER);
+  return it.hasNext() ? it.next() : DriveApp.createFolder(LAB_FOLDER);
+}
+function labFile_(ss, body) {   // trả tệp gốc của một kết quả (chỉ tệp đã gắn với kết quả trong tab XÉT NGHIỆM)
+  const sh = labSheet_(ss, false), id = String(body.id || ''), n = sh ? Math.max(0, sh.getLastRow() - 1) : 0;
+  if (!id || !n) return reject_('không thấy kết quả.');
+  const vals = sh.getRange(2, 1, n, LAB_HEAD.length).getValues();
+  for (let i = 0; i < n; i++) if (String(vals[i][0]) === id) {
+    const fid = String(vals[i][18] || '');
+    if (!fid) return reject_('kết quả này chưa có tệp gốc.');
+    try { const f = DriveApp.getFileById(fid), b = f.getBlob(); return out_({ ok: true, name: f.getName(), mime: b.getContentType(), b64: Utilities.base64Encode(b.getBytes()) }); }
+    catch (e) { return reject_('không mở được tệp gốc trên Google Drive (' + (e && e.message || e) + ').'); }
+  }
+  return reject_('không thấy kết quả (có thể đã xóa).');
+}
+// Chạy hàm này MỘT LẦN trong trình soạn Apps Script (chọn capQuyenDrive → Chạy) để cấp quyền lưu tệp xét nghiệm vào Google Drive.
+function capQuyenDrive() { labFolder_(); }
+
+// ===== Cài đặt khấu hao của tab Tài chính (dùng chung mọi máy, lưu trong Script Properties) =====
+// { cats: { "<tên mục chi>": số tháng (0 = chi phí vận hành) }, salv: { "<nhóm>": giá trị thu hồi cuối kỳ (đ) }, texts: [ { key: "<chữ trong nội dung>", months: số tháng } ] }
+function tcCfgRead_() {
+  try { const v = PropertiesService.getScriptProperties().getProperty('tcCfg'); return v ? JSON.parse(v) : null; } catch (e) { return null; }
+}
+function tcCfgClean_(c) {
+  const out = { rearCap: !!(c && c.rearCap === true), cats: {}, salv: {}, salvF: {}, texts: [] }, num = function (v) { const n = Math.round(Number(v)); return isFinite(n) && n >= 0 && n <= 600 ? n : null; };
+  if (c && c.cats && typeof c.cats === 'object') Object.keys(c.cats).slice(0, 200).forEach(function (k) { const n = num(c.cats[k]); if (n !== null && String(k).trim()) out.cats[String(k).trim().slice(0, 120)] = n; });
+  if (c && c.salv && typeof c.salv === 'object') Object.keys(c.salv).slice(0, 200).forEach(function (k) { const n = Math.round(Number(c.salv[k])); if (isFinite(n) && n > 0 && n < 1e13 && String(k).trim()) out.salv[String(k).trim().slice(0, 140)] = n; });
+  if (c && c.salvF && typeof c.salvF === 'object') Object.keys(c.salvF).slice(0, 50).forEach(function (k) { const f = c.salvF[k] || {}, p = Number(f.p), w = Number(f.w), n = Math.round(Number(f.n) || 0); if (String(k).trim() && p > 0 && p < 1e8 && w > 0 && w < 1000) out.salvF[String(k).trim().slice(0, 140)] = { p: p, w: w, n: n > 0 && n < 1e8 ? n : 0 }; });   // công thức thu hồi: đơn giá/kg × kg/con × số gà (0 = tự lấy gà còn lại)
+  if (c && Array.isArray(c.texts)) c.texts.slice(0, 50).forEach(function (t) { const k = String(t && t.key || '').trim().slice(0, 80), n = num(t && t.months); if (k && n !== null) out.texts.push({ key: k, months: n }); });
+  return out;
+}
+
+function finWrite_(ss, who, action, body) {
+  if (who.role !== 'admin') return out_({ ok: false, error: 'Chỉ quản trị viên mới được sửa hai trang Xuất hàng và Thu chi' });
+
+  if (action === 'tcCfgSet') {
+    const cfg = tcCfgClean_(body.cfg);
+    PropertiesService.getScriptProperties().setProperty('tcCfg', JSON.stringify(cfg));
+    return out_({ ok: true, tcCfg: cfg });
+  }
+
+  if (action === 'labAdd' || action === 'labDel') return labWrite_(ss, who, action, body);
+
+  if (action === 'salesSet') {
+    const sheet = ss.getSheetByName(SHEET_SALES);
+    if (!sheet) return out_({ ok: false, error: 'Không thấy tab "' + SHEET_SALES + '"' });
+    const tz = ss.getSpreadsheetTimeZone();
+    const n = Math.max(0, sheet.getLastRow() - FIRST_ROW + 1);
+    const rng = n ? sheet.getRange(FIRST_ROW, 1, n, 9) : null;
+    const vals = rng ? rng.getValues() : [], forms = rng ? rng.getFormulas() : [];
+    const rowOf = {}; vals.forEach(function (x, i) { const k = dateKeyAny_(x[0], tz); if (k && !rowOf[k]) rowOf[k] = i; });
+    const num = function (x) { const v = Number(x); return isFinite(v) && v >= 0 && v <= 1e9 ? Math.round(v) : null; };
+    let targets = [];
+    if (body.range) {   // đặt cùng một đơn giá cho nhiều ngày
+      const a = String(body.range.from || ''), b = String(body.range.to || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(a) || !/^\d{4}-\d{2}-\d{2}$/.test(b) || a > b) return reject_('khoảng ngày không hợp lệ.');
+      Object.keys(rowOf).forEach(function (k) { if (k >= a && k <= b) targets.push({ date: k, price: body.price, redPrice: body.redPrice }); });
+      if (targets.length > 400) return reject_('khoảng ngày quá dài.');
+    } else {
+      targets = (body.rows || []).slice(0, 60);
+    }
+    // Gom mọi thay đổi rồi ghi theo từng dải ô liền nhau (1 lần ghi cho cả dải) -> nhanh hơn nhiều so với ghi từng ô
+    let updated = 0; const missing = [], dirty = {};   // dirty[cột] = { chỉ số dòng: giá trị }
+    const put = function (i, col, val) { (dirty[col] = dirty[col] || {})[i] = val; };
+    targets.forEach(function (t) {
+      const i = rowOf[String(t.date)];
+      if (i === undefined) { missing.push(t.date); return; }
+      const row = FIRST_ROW + i;
+      if (t.clear === true) {   // nút Xóa ở sổ xuất hàng: xóa đơn giá (trắng, đỏ) và trứng vỡ của ngày; số lượng lấy từ tab trứng giữ nguyên
+        put(i, 3, ''); put(i, 5, ''); put(i, 7, '');
+        updated++; return;
+      }
+      const price = t.price === undefined || t.price === '' || t.price === null ? null : num(t.price);
+      const redPrice = t.redPrice === undefined || t.redPrice === '' || t.redPrice === null ? null : num(t.redPrice);
+      if (price !== null) { put(i, 3, price); if (!forms[i][3]) sheet.getRange(row, 4).setFormula('=B' + row + '*C' + row); }
+      if (redPrice !== null) { put(i, 7, redPrice); if (!forms[i][7]) sheet.getRange(row, 8).setFormula('=F' + row + '*G' + row); }
+      if ((price !== null || redPrice !== null) && !forms[i][8]) sheet.getRange(row, 9).setFormula('=D' + row + '+H' + row);
+      if (t.broken !== undefined) { const b = num(t.broken); if (b !== null) put(i, 5, b || ''); }
+      // Số lượng chỉ ghi khi ô là số nhập tay; ô đang lấy tự động từ tab trứng thì giữ nguyên công thức
+      if (t.qty !== undefined && !forms[i][1]) { const q = num(t.qty); if (q !== null) put(i, 2, q); }
+      if (t.red !== undefined && !forms[i][5]) { const q = num(t.red); if (q !== null) put(i, 6, q || ''); }
+      updated++;
+    });
+    Object.keys(dirty).forEach(function (col) {
+      const idx = Object.keys(dirty[col]).map(Number).sort(function (x, y) { return x - y; });
+      let s0 = 0;
+      for (let k = 1; k <= idx.length; k++) {
+        if (k < idx.length && idx[k] === idx[k - 1] + 1) continue;
+        const run = idx.slice(s0, k), rg = sheet.getRange(FIRST_ROW + run[0], Number(col), run.length, 1);
+        rg.setValues(run.map(function (i) { return [dirty[col][i]]; }));
+        if (col !== '5') rg.setNumberFormat('#,##0');   // dấu phân cách hàng nghìn như các ô cũ
+        s0 = k;
+      }
+    });
+    return out_({ ok: true, updated: updated, missing: missing });
+  }
+
+  if (action === 'periodSet' || action === 'periodClear') {
+    const sh = ss.getSheetByName(SHEET_SALES);
+    if (!sh) return out_({ ok: false, error: 'Không thấy tab "' + SHEET_SALES + '"' });
+    const n = Math.max(0, sh.getLastRow() - FIRST_ROW + 1), tz = ss.getSpreadsheetTimeZone();
+    const dv = n ? sh.getRange(FIRST_ROW, 1, n, 1).getValues() : [], rows = {};
+    dv.forEach(function (x, i) { const k = dateKeyAny_(x[0], tz); if (k && !rows[k]) rows[k] = FIRST_ROW + i; });
+    const colL = n ? sh.getRange(FIRST_ROW, 11, n, 3).getValues() : [];
+    let row = Math.floor(Number(body.row));
+    if (action === 'periodClear') {
+      if (!(row >= FIRST_ROW) || row > sh.getLastRow()) return reject_('dòng không hợp lệ.');
+      sh.getRange(row, 12, 1, 4).clearContent();
+      return out_({ ok: true, row: row });
+    }
+    const from = String(body.from || ''), to = body.to ? String(body.to) : '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || (to && !/^\d{4}-\d{2}-\d{2}$/.test(to))) return reject_('ngày không hợp lệ.');
+    if (to && to < from) return reject_('ngày kết thúc phải sau ngày bắt đầu.');
+    const today = todayVn_(), startRow = rows[from];
+    if (!startRow) return reject_('không có dòng ngày ' + from.split('-').reverse().join('/') + ' trong tab XUẤT HÀNG.');
+    let endRow;
+    if (to) { endRow = rows[to]; if (!endRow) return reject_('không có dòng ngày ' + to.split('-').reverse().join('/') + ' trong tab XUẤT HÀNG.'); }
+    else { const last = Object.keys(rows).filter(function (k) { return k <= today && k >= from; }).sort().pop(); endRow = last ? rows[last] : startRow; }
+    if (!(row >= FIRST_ROW)) {   // đợt mới: dùng dòng trống đầu tiên của bảng, nếu hết thì nối thêm
+      row = 0;
+      for (let i = 0; i < colL.length; i++) { if (String(colL[i][1]).trim() === '' && (colL[i][2] === '' || colL[i][2] === null)) { row = FIRST_ROW + i; break; } }
+      if (!row) row = sh.getLastRow() + 1;
+    }
+    const pd = function (iso) { return iso.slice(8) + '/' + iso.slice(5, 7); };
+    // ghi gọn: ít lệnh gọi vào Sheet nhất có thể (mỗi lệnh mất vài trăm mili giây)
+    const ci = row - FIRST_ROW, oldStt = ci >= 0 && ci < colL.length ? String(colL[ci][0]).trim() : '';
+    let stt = oldStt; if (stt === '') { let mx = 0; colL.forEach(function (r) { const v = Number(r[0]); if (isFinite(v) && v > mx) mx = v; }); stt = mx + 1; }
+    sh.getRange(row, 11, 1, 2).setValues([[stt, pd(from) + '-' + (to ? pd(to) : '')]]);
+    sh.getRange(row, 13, 1, 2).setFormulas([['=sum(B' + startRow + ':B' + endRow + ')', '=sum(I' + startRow + ':I' + endRow + ')']]);
+    if (body.name !== undefined) {   // cột O: tên đợt do người dùng đặt
+      if (String(sh.getRange(1, 15).getValue()).trim() === '') sh.getRange(1, 15).setValue('Tên đợt');
+      sh.getRange(row, 15).setValue(cleanText_(body.name, 60));
+    }
+    return out_({ ok: true, row: row });
+  }
+
+  const sheet = ss.getSheetByName(SHEET_FIN);
+  if (!sheet) return out_({ ok: false, error: 'Không thấy tab "' + SHEET_FIN + '"' });
+  const kind = body.kind === 'thu' ? 'thu' : (body.kind === 'chi' ? 'chi' : '');
+  if (!kind) return reject_('loại phải là thu hoặc chi.');
+  const cols = kind === 'chi' ? { date: 1, text: 2, amount: 3, cat: 4 } : { date: 6, text: 7, amount: 8, cat: 0 };
+
+  if (action === 'finAdd' || action === 'finEdit') {
+    const date = String(body.date || '');
+    const text = cleanText_(body.text, 200), cat = cleanText_(body.cat, 60), amount = Number(body.amount);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return reject_('ngày không hợp lệ.');
+    if (!text) return reject_('chưa có nội dung.');
+    if (!isFinite(amount) || amount <= 0 || amount > 1e12) return reject_('số tiền không hợp lệ.');
+    let row;
+    if (action === 'finAdd') {
+      row = lastRowOf_(sheet, kind === 'chi' ? [1, 2, 3] : [6, 7, 8]) + 1;
+    } else {
+      row = Math.floor(Number(body.row));
+      if (!(row >= FIRST_ROW) || row > sheet.getLastRow()) return reject_('dòng không hợp lệ.');
+      if (sheet.getRange(row, cols.amount).getFormula()) return reject_('ô tiền của dòng này là công thức, hãy sửa trực tiếp trong Sheet.');
+    }
+    if (action === 'finAdd' && row > FIRST_ROW) {   // dòng mới giống dòng ngay trên: phông, căn lề, định dạng số/ngày
+      try {
+        const w = kind === 'chi' ? 4 : 3;
+        sheet.getRange(row - 1, cols.date, 1, w).copyTo(sheet.getRange(row, cols.date, 1, w), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+      } catch (e) { /* không chép được định dạng thì dùng định dạng mặc định bên dưới */ }
+    }
+    // ghi cả dòng bằng 2 lệnh (giá trị + định dạng) thay vì 5–6 lệnh riêng lẻ: nhanh hơn rõ rệt
+    const w = kind === 'chi' ? 4 : 3, rng = sheet.getRange(row, cols.date, 1, w);
+    rng.setValues([kind === 'chi' ? [dateCell_(date, ss), text, Math.round(amount), cat] : [dateCell_(date, ss), text, Math.round(amount)]]);
+    rng.setNumberFormats([kind === 'chi' ? ['dd/MM/yyyy', 'General', '#,##0', 'General'] : ['dd/MM/yyyy', 'General', '#,##0']]);
+    return out_({ ok: true, row: row });
+  }
+
+  if (action === 'finClear') {   // chỉ xóa nội dung ô, KHÔNG xóa hàng (các công thức góp vốn tham chiếu theo số dòng)
+    const row = Math.floor(Number(body.row));
+    if (!(row >= FIRST_ROW) || row > sheet.getLastRow()) return reject_('dòng không hợp lệ.');
+    if (sheet.getRange(row, cols.amount).getFormula()) return reject_('ô tiền của dòng này là công thức, hãy sửa trực tiếp trong Sheet.');
+    const w = kind === 'chi' ? 4 : 3;
+    sheet.getRange(row, cols.date, 1, w).clearContent();
+    return out_({ ok: true, row: row });
+  }
+  return reject_('thao tác không hợp lệ.');
+}
+
+// ===== Nhật ký đăng nhập (chỉ quản trị xem được trong app; nằm ở tab "NHẬT KÝ ĐĂNG NHẬP") =====
+const ACCESS_SHEET = 'NHẬT KÝ ĐĂNG NHẬP';
+const ROLE_VN = { admin: 'Quản trị', viewer: 'Chỉ xem', entry: 'Nhập liệu' };
+function accessSheet_(ss) {
+  let sh = ss.getSheetByName(ACCESS_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(ACCESS_SHEET);
+    sh.getRange(1, 1, 2000, 1).setNumberFormat('@');   // cột thời gian giữ nguyên dạng chữ, không bị Sheet đổi theo múi giờ/ngôn ngữ
+    sh.getRange(1, 1, 1, 6).setValues([['Thời gian', 'Tên', 'Vai trò', 'Hoạt động', 'Thiết bị', 'Mã thiết bị']]).setFontWeight('bold');
+    sh.setFrozenRows(1); sh.setColumnWidth(1, 150);
+  }
+  return sh;
+}
+// kind: 'Đăng nhập' | 'Đăng nhập sai mã' | 'Truy cập'. throttleSec > 0: mỗi thiết bị chỉ ghi 1 lần trong khoảng đó (tránh ghi mỗi lần app tự làm mới)
+function logAccess_(who, kind, body, throttleSec) {
+  try {
+    const dev = cleanText_(body && body.dev, 60), did = cleanText_(body && body.did, 16);
+    if (throttleSec) {
+      try {
+        const c = CacheService.getScriptCache(), k = 'acc:' + (who ? who.name : '?') + ':' + did + ':' + kind;
+        if (c.get(k)) return;
+        c.put(k, '1', throttleSec);
+      } catch (e) { /* không dùng được bộ nhớ đệm thì cứ ghi */ }
+    }
+    const sh = accessSheet_(SpreadsheetApp.getActiveSpreadsheet());
+    sh.appendRow([Utilities.formatDate(new Date(), TZ_VN, 'dd/MM/yyyy HH:mm:ss'), who ? who.name : '(không rõ)', who ? (who.mgr ? 'Quản lý' : (ROLE_VN[who.role] || '')) : '', kind, dev, did]);
+    if (sh.getLastRow() > 3000) sh.deleteRows(2, 1000);   // giữ tối đa ~2000 dòng gần nhất
+    if (kind === 'Đăng nhập' && who) { try { CacheService.getScriptCache().put('acc:' + who.name + ':' + did + ':Truy cập', '1', 1800); } catch (e) { /* bỏ qua */ } }   // vừa đăng nhập thì chưa ghi thêm 'Truy cập'
+  } catch (e) { /* ghi nhật ký lỗi thì bỏ qua, không được làm hỏng đăng nhập */ }
+}
+
+function handle_(token, body) {
+  const who = roleOf_(token);
+  if (!who) { if (body && body.action === 'login') logAccess_(null, 'Đăng nhập sai mã', body, 300); return out_({ ok: false, error: 'Sai mã bảo mật' }); }
+
+  const action = body.action || 'sync';
+  if (action === 'usersList' || action === 'userSave' || action === 'userDel' || action === 'passChange') {
+    const lk = LockService.getScriptLock();
+    if (action !== 'usersList') { try { lk.waitLock(20000); } catch (e) { return out_({ ok: false, error: 'Hệ thống đang bận, hãy thử lại.' }); } }
+    try { usersMemo_ = null; return usersAct_(who, action, body); } finally { if (action !== 'usersList') lk.releaseLock(); }
+  }
+  const finAct = Object.prototype.hasOwnProperty.call(FIN_ACTIONS, action);
+  if (finAct && who.role === 'entry') return out_({ ok: false, error: 'Tài khoản nhập liệu không được xem trang này' });
+  const writes = action === 'sync' || action === 'setConfig' || action === 'approve' || action === 'rejectSub' || (finAct && FIN_ACTIONS[action] === 1);
+  if ((action === 'setConfig' || action === 'approve' || action === 'rejectSub') && who.role !== 'admin') return out_({ ok: false, error: 'Bạn không có quyền thực hiện thao tác này' });
+  if (action === 'sync' && who.role === 'viewer') return out_({ ok: false, error: 'Bạn chỉ có quyền xem, không được sửa hoặc xóa số liệu' });
+  if (action === 'accessLog') {   // chỉ quản trị viên
+    if (who.role !== 'admin' || who.mgr) return out_({ ok: false, error: 'Chỉ quản trị viên mới xem được nhật ký đăng nhập.' });
+    const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ACCESS_SHEET), last = sh ? sh.getLastRow() : 0;
+    if (last < 2) return out_({ ok: true, rows: [] });
+    const take = Math.min(last - 1, 500), vals = sh.getRange(last - take + 1, 1, take, 5).getDisplayValues().reverse();
+    return out_({ ok: true, rows: vals.map(function (r) { return { t: r[0], name: r[1], role: r[2], kind: r[3], dev: r[4] }; }) });
+  }
+  if (action === 'login') logAccess_(who, 'Đăng nhập', body, 0);
+  else if (action === 'list' || action === 'finList') logAccess_(who, 'Truy cập', body, 1800);
+  const lock = LockService.getScriptLock();
+  if (writes) { try { lock.waitLock(25000); } catch (err) { return out_({ ok: false, error: 'Hệ thống đang bận (có người khác đang ghi). Hãy thử lại sau vài giây.' }); } }
+  try {
+    if (finAct) {
+      const ss0 = SpreadsheetApp.getActiveSpreadsheet();
+      return action === 'finList' ? finList_(ss0, who, body.fresh === true) : action === 'labList' ? labList_(ss0, who, body.fresh === true) : action === 'labFile' ? labFile_(ss0, body) : finWrite_(ss0, who, action, body);
+    }
+    // ---- Đường nhanh (không mở Google Sheet nên rất nhanh) ----
+    if (action === 'subs') {
+      // Chỉ trả "số phiên bản" của hàng chờ duyệt để máy khách biết có thay đổi hay chưa
+      return out_({ ok: true, ver: PropertiesService.getScriptProperties().getProperty('subsVer') || '0', role: who.role });
+    }
+    if (action === 'sync' && who.role === 'entry') {
+      // Người nhập liệu: chỉ đưa vào hàng chờ duyệt. Dòng trong Sheet và số gà chết được kiểm tra lại khi quản trị viên duyệt.
+      if ((body.deletes || []).length) return reject_('tài khoản nhập liệu không được xóa số liệu.');
+      const list = body.rows || [];
+      if (!list.length) return out_({ ok: true, updated: 0, missing: [] });
+      if (list.length > 31) return reject_('gửi quá nhiều ngày cùng lúc.');
+      const p = PropertiesService.getScriptProperties(), today = todayVn_(), subs = loadSubs_(p), accept = [], locked = loadLocked_(p);
+      for (let i = 0; i < list.length; i++) {
+        const r = list[i], d = String(r.date || '');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return reject_('ngày không hợp lệ.');
+        if (d > today) return reject_('không được nhập số liệu của ngày chưa tới (' + d.split('-').reverse().join('/') + ').');
+        if (locked.indexOf(d) >= 0) return reject_('ngày ' + d.split('-').reverse().join('/') + ' đã được quản trị viên duyệt và ghi vào sổ, tài khoản nhập liệu không được sửa. Cần sửa hãy nhờ quản trị viên.');
+        if (subs[d] && subs[d].by !== who.name) return reject_('ngày ' + d.split('-').reverse().join('/') + ' đã có số liệu do ' + subs[d].by + ' gửi, đang chờ quản trị viên duyệt.');
+        const v = [r.whiteEggs, r.redEggs, r.brokenEggs, r.deaths].map(Number);
+        if (v.some(function (x) { return !isFinite(x) || x < 0 || x > 1000000; })) return reject_('số liệu không hợp lệ.');
+        accept.push(r);
+      }
+      accept.forEach(function (r) {
+        subs[r.date] = { by: who.name, at: new Date().toISOString(), deaths: Math.floor(Number(r.deaths)), whiteEggs: Math.floor(Number(r.whiteEggs)), redEggs: Math.floor(Number(r.redEggs)), brokenEggs: Math.floor(Number(r.brokenEggs)), notes: String(r.notes || '').slice(0, 240) };
+      });
+      if (accept.length) saveSubs_(p, subs);
+      return out_({ ok: true, updated: accept.length, missing: [] });
+    }
+
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName(SHEET_NAME);
+    if (!sheet) return out_({ ok: false, error: 'Không thấy tab "' + SHEET_NAME + '" trong file' });
+    const props = PropertiesService.getScriptProperties();
+
+    if (action === 'ping' || action === 'login') return out_({ ok: true, sheet: SHEET_NAME, role: who.role, mgr: !!who.mgr, name: who.name, def: !!who.def, today: todayVn_(), srv: SERVER_VERSION });
+
+    if (action === 'setConfig') {
+      props.setProperty('initialFlock', String(num_(body.initialFlock)));
+      if (body.alerts && typeof body.alerts === 'object') {
+        const a = body.alerts, clean = {};
+        ['deathDay', 'death7', 'rateMin', 'rateDrop', 'brokenDay', 'brokenHigh', 'broken7'].forEach(function (k) {
+          const n = Number(a[k]);
+          if (isFinite(n) && n >= 0 && n <= 100) clean[k] = n;
+        });
+        props.setProperty('alerts', JSON.stringify(clean));
+      }
+      return out_({ ok: true });
+    }
+
+    const dates = action === 'list' ? listRaw_(ss, sheet) : readDates_(ss, sheet);
+
+    // Đọc toàn bộ số liệu để các máy làm mới cho nhau
+    if (action === 'list') {
+      const block = dates.block || [];
+      const records = [];
+      const today = todayVn_(), from = addDays_(today, -6);
+      block.forEach(function (r, i) {
+        const key = dates.keys[i];
+        const white = r[COL.white - COL.deaths];
+        if (!key || white === '' || white === null || !isFinite(Number(white))) return;   // chưa nhập số liệu ngày này
+        if (who.role === 'entry') {
+          // Người nhập liệu chỉ thấy số liệu do chính mình nhập trong 7 ngày gần đây (tính cả hôm nay)
+          if (String(r[COL.by - COL.deaths] || '') !== who.name || key < from || key > today) return;
+        }
+        records.push({
+          date: key,
+          deaths: num_(r[0]),
+          whiteEggs: num_(white),
+          redEggs: num_(r[COL.red - COL.deaths]),
+          brokenEggs: num_(r[COL.broken - COL.deaths]),
+          huyEggs: num_(r[COL.huy - COL.deaths]),
+          notes: String(r[COL.notes - COL.deaths] || '')
+        });
+      });
+      const lockedNow = lockedFrom_(dates, block);
+      const lockedJson = JSON.stringify(lockedNow);
+      if (props.getProperty('lockedDates') !== lockedJson) props.setProperty('lockedDates', lockedJson);
+      const subsAll = loadSubs_(props), subs = [];
+      Object.keys(subsAll).sort().forEach(function (d) {
+        const s = subsAll[d];
+        if (who.role === 'viewer') return;
+        if (who.role === 'entry' && s.by !== who.name) return;
+        const idx = dates.keys.indexOf(d), cur = idx >= 0 ? block[idx] : null;
+        const had = cur && cur[COL.white - COL.deaths] !== '' && cur[COL.white - COL.deaths] !== null;
+        subs.push({ had: !!had, old: had ? { whiteEggs: num_(cur[COL.white - COL.deaths]), redEggs: num_(cur[COL.red - COL.deaths]), brokenEggs: num_(cur[COL.broken - COL.deaths]), deaths: num_(cur[0]) } : null, date: d, by: s.by, at: s.at, deaths: num_(s.deaths), whiteEggs: num_(s.whiteEggs), redEggs: num_(s.redEggs), brokenEggs: num_(s.brokenEggs), notes: String(s.notes || '') });
+      });
+      if (who.role === 'entry') return out_({ ok: true, role: who.role, name: who.name, today: today, records: records, locked: lockedNow, submissions: subs, subsVer: props.getProperty('subsVer') || '0', serverTime: new Date().toISOString(), srv: SERVER_VERSION });
+      const flock = props.getProperty('initialFlock');
+      let alerts = null;
+      try { alerts = JSON.parse(props.getProperty('alerts') || 'null'); } catch (err) { alerts = null; }
+      return out_({ ok: true, role: who.role, name: who.name, today: today, records: records, submissions: subs, subsVer: props.getProperty('subsVer') || '0', initialFlock: flock === null ? DEFAULT_FLOCK : Number(flock), alerts: alerts, serverTime: new Date().toISOString() });
+    }
+
+    // Quản trị viên duyệt / từ chối số liệu do nhập liệu gửi
+    if (action === 'approve' || action === 'rejectSub') {
+      const date = String(body.date || ''), subs = loadSubs_(props), s = subs[date];
+      if (!s) return out_({ ok: false, error: 'Không còn số liệu chờ duyệt của ngày này (có thể đã được xử lý).' });
+      if (action === 'approve') {
+        const row = dates.rowOf[date];
+        if (!row) return out_({ ok: false, error: 'Sheet chưa có dòng cho ngày ' + date.split('-').reverse().join('/') + '. Hãy thêm ngày vào cột A rồi duyệt lại.' });
+        const err = checkEntry_(sheet, row, s);
+        if (err) return out_({ ok: false, error: 'Không duyệt được: ' + err });
+        writeEntryRow_(sheet, row, s, s.by);
+        const lk = loadLocked_(props); if (lk.indexOf(date) < 0) { lk.push(date); props.setProperty('lockedDates', JSON.stringify(lk)); }
+      }
+      delete subs[date]; saveSubs_(props, subs);
+      return out_({ ok: true });
+    }
+
+    // Ghi số liệu: chỉ ghi những dòng thật sự thay đổi
+    const missing = [];
+    let updated = 0;
+    const rows = body.rows || [];
+    if (rows.length && !String(sheet.getRange(2, COL.notes).getValue() || '').trim()) {
+      sheet.getRange(2, COL.notes).setValue('Ghi chú');
+    }
+    if (rows.length && !String(sheet.getRange(2, COL.by).getValue() || '').trim()) {
+      sheet.getRange(2, COL.by).setValue('Người nhập');
+    }
+    const current = dates.count ? sheet.getRange(FIRST_ROW, COL.deaths, dates.count, COL.by - COL.deaths + 1).getValues() : [];
+
+    rows.forEach(function (r) {
+      const row = dates.rowOf[r.date];
+      if (!row) { missing.push(r.date); return; }
+      const cur = current[row - FIRST_ROW];
+      const red = num_(r.redEggs), broken = num_(r.brokenEggs), huy = num_(r.huyEggs);
+      const next = [num_(r.deaths), num_(r.whiteEggs), red || '', broken || '', huy || ''];
+      const note = String(r.notes || '');
+      const same = next.every(function (v, k) { return cur[k] === v; });   // so sánh cả kiểu: ô số lưu dạng chữ sẽ được ghi đè thành số
+      if (!same) sheet.getRange(row, COL.deaths, 1, 5).setValues([next]);
+      if (String(cur[COL.notes - COL.deaths] || '') !== note) sheet.getRange(row, COL.notes).setValue(note);
+      // Ghi tên người nhập khi dòng chưa có (sửa lại số liệu của người khác không đổi tên người nhập)
+      if (!String(cur[COL.by - COL.deaths] || '').trim() && next[1] !== '') sheet.getRange(row, COL.by).setValue(who.name);
+      if (!same || String(cur[COL.notes - COL.deaths] || '') !== note) updated++;
+    });
+
+    (body.deletes || []).forEach(function (d) {
+      const row = dates.rowOf[d];
+      if (!row) return;
+      sheet.getRange(row, COL.deaths, 1, 5).setValues([[0, '', '', '', '']]);
+      sheet.getRange(row, COL.notes).setValue('');
+      sheet.getRange(row, COL.by).setValue('');
+      updated++;
+    });
+
+    SpreadsheetApp.flush();
+    if (rows.length || (body.deletes || []).length) props.deleteProperty('lockedDates');   // quản trị viên vừa ghi/xóa: tính lại danh sách ngày đã khóa ở lần sau
+    const result = { ok: true, updated: updated, missing: missing };
+    if (missing.length && !updated) {
+      result.debug = {
+        dongDauTien: FIRST_ROW,
+        soDongNgay: Object.keys(dates.rowOf).length,
+        o_A_dau: dates.values.slice(0, 2).map(function (r, i) { return { kieu: Object.prototype.toString.call(r[0]), hienThi: dates.displays[i][0] }; }),
+        muiGio: dates.tz
+      };
+    }
+    return out_(result);
+  } catch (err) {
+    return out_({ ok: false, error: String(err && err.message || err) });
+  } finally {
+    if (writes) { bumpGen_(); lock.releaseLock(); }
+  }
+}
+
+
+/**
+ * CHẠY MỘT LẦN trong trình soạn Apps Script (chọn hàm nhapSoLieuThieu rồi bấm Chạy):
+ * điền số liệu 15–22/10/2026 còn thiếu trong tab và đổi ô trứng nguyên đang bị lưu dạng chữ thành số.
+ * Chỉ ghi vào ô còn trống, không đè lên số bạn đã nhập.
+ */
+function nhapSoLieuThieu() {
+  // ngày, chết, trứng nguyên, đỏ, vỡ
+  const data = [
+    ['2026-10-15', 4, 36390, 416, 60], ['2026-10-16', 5, 36420, 416, 60], ['2026-10-17', 4, 36300, 416, 90],
+    ['2026-10-18', 2, 36300, 416, 80], ['2026-10-19', 3, 36150, 416, 90], ['2026-10-20', 3, 36150, 416, 75],
+    ['2026-10-21', 5, 36000, 405, 220], ['2026-10-22', 1, 36000, 410, 120]
+  ];
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_NAME);
+  const dates = readDates_(ss, sheet);
+  let n = 0;
+  data.forEach(function (d) {
+    const row = dates.rowOf[d[0]];
+    if (!row) return;
+    const cur = sheet.getRange(row, COL.deaths, 1, 5).getValues()[0];
+    const fText = typeof cur[1] === 'string' && cur[1].trim() !== '';
+    const fEmpty = cur[1] === '' || cur[1] === null;
+    if (fEmpty || fText) {
+      sheet.getRange(row, COL.deaths, 1, 5).setValues([[d[1], d[2], d[3], d[4], cur[4]]]);
+      n++;
+    }
+  });
+  Logger.log('Đã điền ' + n + ' ngày.');
+}

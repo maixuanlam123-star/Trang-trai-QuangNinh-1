@@ -912,7 +912,7 @@
       </div>
     </section>
     <button type="button" class="button button-primary" id="pwaInstall" hidden style="margin:10px 0 0;width:100%">📲 Cài app vào màn hình chờ</button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 21/11/2026-e</p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 24/11/2026-a<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -1494,6 +1494,7 @@
       const VN_MS = 7 * 3600e3, isoVN = ms => new Date(ms + VN_MS).toISOString().slice(0, 10), timeVN = ms => new Date(ms + VN_MS).toISOString().slice(11, 16);
       function todayIso() { return isoVN(Date.now()); }
       function parseDate(date) { return new Date(`${date}T12:00:00+07:00`); }
+      const showSrv = v => { try { const e = document.querySelector('#srvVer'); if (e) e.textContent = ' · Máy chủ ' + String(v).slice(0, 20); } catch (_) { /* bỏ qua */ } };   // bản Code.gs máy chủ đang chạy
       const dayTxt = n => `(${(Math.round(n / 300 * 10) / 10).toLocaleString('vi-VN')} dây)`;   // quy ra dây: 1 dây = 300 quả
       function formatDate(date) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date); return m ? m[3] + '/' + m[2] + '/' + m[1] : dateFormat.format(parseDate(date)); }
       function shortDate(date) { const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(date); return m ? m[2] + '/' + m[1] : shortDateFormat.format(parseDate(date)); }
@@ -4514,6 +4515,7 @@
           }
           if (Array.isArray(data.locked)) lockedDates = data.locked;
           if (data.subsVer !== undefined) subsVer = String(data.subsVer);
+          if (data.srv) showSrv(data.srv);
           const changed = JSON.stringify(subs) !== subsSig || recordsSignature(state.records) !== recordsSignature(records) || flock !== state.initialFlock || JSON.stringify(alerts) !== JSON.stringify(normalizeAlerts(state.alerts));
           state.records = records; state.initialFlock = flock; state.alerts = alerts; saveState(); saveSync();
           if (changed) render();
@@ -4581,7 +4583,7 @@
           const result = await callScript({ action: 'login' });
           // Đổi người đăng nhập: bỏ số liệu tạm của người trước
           state = { version: DATA_VERSION, initialFlock: 0, records: [], alerts: { ...DEFAULT_ALERTS } };
-          sync.role = ['admin', 'entry'].includes(result.role) ? result.role : 'viewer'; sync.mgr = sync.role === 'admin' && !!result.mgr; sync.name = String(result.name || ''); sync.def = !!result.def; sync.today = String(result.today || ''); sync.pending = {}; sync.flockPending = false; subs = []; saveState(); saveSync();
+          sync.role = ['admin', 'entry'].includes(result.role) ? result.role : 'viewer'; sync.mgr = sync.role === 'admin' && !!result.mgr; sync.name = String(result.name || ''); sync.def = !!result.def; if (result.srv) showSrv(result.srv); sync.today = String(result.today || ''); sync.pending = {}; sync.flockPending = false; subs = []; saveState(); saveSync();
           applyRole(); resetForm(); render(); refreshSyncStatus();
           if (sync.role === 'admin' && window.Notification && Notification.permission === 'default') { try { Notification.requestPermission(); } catch (_) { /* bỏ qua */ } }
           setSyncMessage(`Đã đăng nhập với quyền ${sync.role === 'admin' ? (sync.mgr ? 'quản lý' : 'quản trị') : sync.role === 'entry' ? 'nhập liệu' : 'chỉ xem'}. Đang tải số liệu…`, false);
