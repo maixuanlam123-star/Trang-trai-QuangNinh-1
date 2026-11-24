@@ -892,7 +892,7 @@
       <div class="card-head sync-toggle" id="syncToggle" role="button" tabindex="0" aria-expanded="false" aria-controls="syncBody"><h2>Đăng nhập</h2><span class="sync-head-right"><span id="syncStatus">Chưa đăng nhập</span><span class="sync-chevron" aria-hidden="true">›</span></span></div>
       <div id="syncBody" hidden>
       <div class="sync-fields">
-        <label>Địa chỉ Web App (Apps Script)
+        <label id="syncUrlBox" hidden>Địa chỉ Web App (Apps Script)
           <input id="syncUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off">
         </label>
         <label>Mật khẩu
@@ -912,7 +912,7 @@
       </div>
     </section>
     <button type="button" class="button button-primary" id="pwaInstall" hidden style="margin:10px 0 0;width:100%">📲 Cài app vào màn hình chờ</button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 24/11/2026-a<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 24/11/2026-b<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -1469,7 +1469,7 @@
       const STORAGE_KEY = 'quan-ly-trai-ga-v3';
       const OLD_STORAGE_KEYS = ['quan-ly-trai-ga-v1', 'quan-ly-trai-ga-sync-v1'];
       const DATA_VERSION = 3;
-      const DEFAULT_SYNC_URL = '';   // Google Apps Script tự điền địa chỉ này khi phát app cho cả nhóm
+      const DEFAULT_SYNC_URL = 'https://script.google.com/macros/s/AKfycbxNbYo0YMbfCsG1GoBdvtncz279UPouKSNoUYqxB379zQAQ85tnN5bJWfofAs1whSongw/exec';   // địa chỉ máy chủ Apps Script của trại (ẩn với người dùng)
       const numberFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 });
       const dateFormat = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' });
       const shortDateFormat = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' });
@@ -4391,6 +4391,7 @@
         } catch (_) { /* dùng cấu hình mặc định */ }
         if (!sync.token) sync.role = '';
         if (!sync.url && DEFAULT_SYNC_URL) sync.url = DEFAULT_SYNC_URL;
+        if (!DEFAULT_SYNC_URL) $('syncUrlBox').hidden = false;   // chưa cài sẵn địa chỉ thì mới hiện ô nhập
         syncEls.url.value = sync.url; syncEls.token.value = sync.token;
         applyRole(); refreshSyncStatus();
       }
