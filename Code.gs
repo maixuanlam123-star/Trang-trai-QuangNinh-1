@@ -1,981 +1,1100 @@
 /**
- * THU CHI GIA ĐÌNH – máy chủ Google Apps Script
- * Gắn với Google Sheet "Thu chi gia đình".
- * Cài đặt: Tiện ích mở rộng → Apps Script → dán toàn bộ file này → Lưu
- *          → chạy hàm capQuyen một lần (cấp quyền) → Triển khai → Ứng dụng web
- *          (Thực thi với tư cách: Tôi · Ai có quyền truy cập: Bất kỳ ai).
- * Mật khẩu ban đầu: admin (app sẽ bắt đổi ngay lần đầu đăng nhập).
- * Khoá Gemini: nhập trong app (Menu → Khoá đọc bill). Không cần sửa file này.
+ * Quản lý trại gà — máy chủ dùng chung cho nhiều người.
+ * © Toàn bộ bản quyền thuộc Mai Xuân Lâm.
+ *
+ * CÀI ĐẶT (một lần): Google Sheet → Tiện ích mở rộng → Apps Script → dán TOÀN BỘ file này thay nội dung cũ → Lưu
+ *   → chọn hàm capQuyen → Chạy → Cho phép → Triển khai → Quản lý việc triển khai → ✏️ → Phiên bản mới → Triển khai.
+ * TỰ CẬP NHẬT: từ đó chỉ cần tải Code.gs mới lên GitHub (cùng chỗ index.html). Máy chủ tự kiểm tra GitHub
+ *   5 phút một lần; thấy SERVER_VERSION khác bản đang dán thì chạy bản trên GitHub. Không phải dán lại, không phải
+ *   Triển khai lại. Muốn áp dụng ngay: chạy hàm napLaiNgay. GitHub lỗi / bản mới lỗi → chạy bản tốt gần nhất.
+ * Tài khoản, mật khẩu, cài đặt nằm trong Script Properties – dán lại file này không mất gì.
+ *
+ * Google Sheet là nơi lưu dữ liệu chung. Script này:
+ *  - Phát chính ứng dụng (file Index.html) tại địa chỉ /exec để cả nhóm cùng mở một đường dẫn.
+ *  - Cho app ĐỌC số liệu từ tab (để mọi máy luôn thấy số mới nhất của nhau).
+ *  - Cho app GHI số liệu vào tab:
+ *      E = Chết/Loại | F = Trứng nguyên | G = Đỏ | H = Trứng vỡ | I = Huỷ | M = Ghi chú
+ *    Không đụng tới các cột công thức (D, L...).
+ *  - Lưu "Số gà đầu kỳ" dùng chung trong Script Properties.
+ *  - Phân quyền (máy chủ kiểm tra từng yêu cầu):
+ *      admin = xem + sửa/xóa mọi thứ;  viewer = chỉ xem;
+ *      entry = gửi số liệu của bất kỳ ngày nào CHƯA được duyệt (không quá hôm nay) để admin duyệt; ngày đã ghi vào sổ thì không sửa được; chỉ thấy số liệu do chính mình nhập trong 7 ngày gần đây.
+ *    Cột N ghi "Người nhập" để biết ai nhập từng ngày.
+ *  - Hai tab XUẤT HÀNG và THU CHI: admin và viewer xem được, chỉ admin ghi; tài khoản nhập liệu bị từ chối.
  */
 
-var VER = '28/11/2026-k'; // luôn giống VER trong index.html (máy chủ nạp từ GitHub dùng để biết có bản mới)
-var SHEET = 'THU CHI GIA ĐÌNH';
-var HEAD = ['ID', 'Ngày', 'Loại', 'Mục', 'Số tiền', 'Nội dung', 'Nơi mua / Người nhận', 'Chi tiết', 'Nguồn', 'Thời gian nhập', 'Tiền mặt / Ngân hàng', 'Người ghi', 'Dự án', 'Vai trò trong dự án'];
-// vai trò của một khoản trong dự án (ghi chữ ra Sheet cho dễ đọc)
-var JROLE = { von: 'Vốn gia đình bỏ vào', gop: 'Nhận vốn góp', vay: 'Vay / mượn', tra: 'Trả gốc / hoàn vốn', lai: 'Trả lãi / chia lời', cp: 'Chi phí dự án', dt: 'Doanh thu / lợi nhuận' };
-function jrOf_(v) { var s = normVN_(v); for (var k in JROLE) if (s && (s === k || s === normVN_(JROLE[k]))) return k; return ''; }
-var NCOL = HEAD.length;
-// vay nợ: Loại = Vay / Trả nợ / Cho vay / Thu nợ, Mục = Cá nhân / Ngân hàng / Vợ chồng, Nơi mua / Người nhận = tên người cho vay
-var NOV = { vay: 'Vay', tra: 'Trả nợ', cho: 'Cho vay', thu: 'Thu nợ' };
-function novOf_(v) { var s = normVN_(v); return /^cho vay/.test(s) ? 'cho' : /^thu no/.test(s) ? 'thu' : /^tra no|^tra vay/.test(s) ? 'tra' : /^vay/.test(s) ? 'vay' : ''; }
-var DEFAULT_PASS = 'admin';
-var DEF_CATS = {
-  chi: ['Ăn uống', 'Cà phê – trà sữa', 'Đi chợ – siêu thị', 'Điện nước – internet', 'Xăng xe – đi lại', 'Nhà cửa – đồ dùng',
-        'Con cái – học hành', 'Sức khoẻ', 'Mua sắm – quần áo', 'Hiếu hỉ – biếu tặng', 'Giải trí – du lịch',
-        'Chi đầu tư / Nhà đất', 'Chi đầu tư / Dự án', 'Chi đầu tư / Chứng khoán', 'Chi đầu tư / Vàng', 'Chi đầu tư / Gửi tiết kiệm', 'Chi đầu tư / Đầu tư khác',
-        'Chi khác'],
-  thu: ['Lương', 'Thưởng', 'Thu đầu tư / Lãi ngân hàng', 'Thu đầu tư / Thu từ dự án', 'Thu đầu tư / Cổ tức – chứng khoán', 'Thu khác']
+// 1) PHÂN QUYỀN — TÀI KHOẢN VÀ MẬT KHẨU QUẢN LÝ NGAY TRONG APP (Menu → Đăng nhập → "Quản lý tài khoản").
+//    Danh sách tài khoản lưu trong Script Properties (khoá 'users', mật khẩu đã mã hoá) nên dán lại Code.gs
+//    KHÔNG làm mất tài khoản, KHÔNG phải nhập lại mật khẩu.
+//    Lần chạy đầu tiên (chưa có danh sách): tự lấy các mã điền ở 4 khối dưới (bỏ qua mã mẫu "DOI-MA-...").
+//    Nếu không có quản trị viên nào thì tạo sẵn tài khoản Quản trị với mật khẩu "admin" — đăng nhập rồi đổi ngay.
+//    Sau lần đầu, 4 khối dưới KHÔNG còn tác dụng (để nguyên mã mẫu cũng được).
+//    Vai trò: Quản trị (toàn quyền) · Quản lý (như quản trị, không xem nhật ký đăng nhập, không quản lý tài khoản)
+//             · Chỉ xem · Nhập liệu (gửi số liệu chờ duyệt). Tên mỗi người không trùng nhau.
+const ADMINS = {
+  'DOI-MA-QUAN-TRI': 'Quản trị'
 };
-// Mục con viết "Nhóm / Mục con". Nhóm có chữ "đầu tư" được app tính riêng (không vào chi sinh hoạt).
-var GEM_BASE = 'https://generativelanguage.googleapis.com/v1beta/';
-var GEM_FALLBACK = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-flash-lite-latest', 'gemini-2.5-flash-lite'];
+const MANAGERS = {
+  'DOI-MA-QUAN-LY': 'Quản lý'
+};
+const VIEWERS = {
+  'DOI-MA-XEM-1': 'Nhân viên 1',
+  'DOI-MA-XEM-2': 'Nhân viên 2'
+};
+const ENTRIES = {
+  'DOI-MA-NHAP-1': 'Nhập liệu 1'
+};
+const DEFAULT_PASS = 'admin';
+const APP_URL = 'https://maixuanlam123-star.github.io/Trang-trai-QuangNinh-1/';
+const SERVER_VERSION = '28/11/2026-b';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
+const DEFAULT_FLOCK = 38950;   // Số gà đầu kỳ mặc định khi chưa ai lưu
 
-/* ---------- Web app ---------- */
-function doGet() {
-  return ContentService.createTextOutput('Thu chi gia đình – máy chủ đang chạy (bản ' + VER + ').');
+const ROLE_KEYS = ['admin', 'mgr', 'viewer', 'entry'];
+function passHash_(salt, pass) {
+  return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + '|' + String(pass), Utilities.Charset.UTF_8));
 }
-
-function doPost(e) {
-  var out;
-  try {
-    var b = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    out = handle_(b);
-  } catch (err) {
-    out = { ok: false, error: String((err && err.message) || err) };
-  }
-  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
-}
-
-function handle_(b) {
-  b = b || {};
-  var me = whoAmI_(b.token);
-  if (!me) return { ok: false, auth: false, error: 'Sai mật khẩu' };
-  ME_ = me;
-  switch (b.action) {
-    case 'login': return { ok: true, def: me === 'c' && !!auth_().def, ver: VER, me: me, users: users_() };
-    case 'list': return list_(b.gen);
-    case 'add': return withLock_(function () { return add_(b.rows || []); });
-    case 'update': return withLock_(function () { return update_(b.row || {}); });
-    case 'updMany': return withLock_(function () { var n = 0; (b.rows || []).forEach(function (r) { if (update_(r).ok) n++; }); return { ok: true, n: n }; });
-    case 'del': return withLock_(function () { return del_(b.ids || (b.id ? [b.id] : [])); });
-    case 'bill': return bill_(b);
-    case 'gemCfg': return gemCfg_();
-    case 'passChange': return passChange_(b.pass, me);
-    case 'userSet': return userSet_(b, me);
-    case 'photoList': return photoList_(b.pgen);
-    case 'photoUp': return phLock_(function () { return photoUp_(b); });
-    case 'photoGet': return photoGet_(b.id, +b.s || 900);
-    case 'photoEdit': return phLock_(function () { return photoEdit_(b); });
-    case 'photoDel': return phLock_(function () { return photoDel_(b.id); });
-    case 'cfgSet': return cfgSet_(b);
-    case 'evSave': return withLock_(function () { return evSave_(b.ev || {}); });
-    case 'evDel': return withLock_(function () { return evDel_(b.id); });
-    case 'calOn': return withLock_(function () { return calOn_(!!b.on); });
-    default: return { ok: false, error: 'Lệnh không hợp lệ: ' + b.action };
-  }
-}
-
-function withLock_(fn) {
-  var lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try { var r = fn(); bump_(); return r; } finally { lock.releaseLock(); }
-}
-
-// "đời" dữ liệu: đổi mỗi lần ghi (app, hoặc sửa tay trong Sheet) → app chỉ tải lại khi có thay đổi
-function gen_() { return props_().getProperty('gen') || '1'; }
-function bump_() { props_().setProperty('gen', Date.now().toString(36) + Math.random().toString(36).slice(2, 6)); }
-function onEdit() { try { bump_(); } catch (e) {} }
-
-/* ---------- Mật khẩu ---------- */
-function props_() { return PropertiesService.getScriptProperties(); }
-
-function hash_(salt, p) {
-  return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + '|' + p, Utilities.Charset.UTF_8));
-}
-
-function auth_() {
-  var raw = props_().getProperty('auth');
-  if (raw) { try { return JSON.parse(raw); } catch (e) {} }
-  var salt = Utilities.getUuid();
-  var a = { salt: salt, hash: hash_(salt, DEFAULT_PASS), def: true };
-  props_().setProperty('auth', JSON.stringify(a));
-  return a;
-}
-
-function checkPass_(t) { return !!whoAmI_(t); }
-
-/* Hai người dùng: 'c' chồng (mật khẩu 'auth', chủ sổ), 'v' vợ (mật khẩu 'auth2', chồng đặt lần đầu). Tên hiển thị đổi được. */
-var ME_ = 'c';
-function auth2_() { var raw = props_().getProperty('auth2'); if (raw) { try { return JSON.parse(raw); } catch (e) {} } return null; }
-function whoAmI_(t) {
-  if (!t) return '';
-  var a = auth_(); if (hash_(a.salt, String(t)) === a.hash) return 'c';
-  var v = auth2_(); if (v && hash_(v.salt, String(t)) === v.hash) return 'v';
-  return '';
-}
-function users_() {
-  var u = { c: 'Chồng', v: 'Vợ' };
-  try { var x = JSON.parse(props_().getProperty('users') || '{}'); if (x.c) u.c = x.c; if (x.v) u.v = x.v; } catch (e) {}
-  u.vOn = !!auth2_();
-  return u;
-}
-function passOk_(p, who) {
-  p = String(p || '').trim();
-  if (p.length < 4) return 'Mật khẩu cần ít nhất 4 ký tự';
-  if (p === DEFAULT_PASS) return 'Không dùng mật khẩu "admin"';
-  var other = who === 'c' ? auth2_() : auth_();
-  if (other && hash_(other.salt, p) === other.hash) return 'Mật khẩu này trùng với của người kia, chọn mật khẩu khác';
-  return '';
-}
-function passSet_(p, who) {
-  var salt = Utilities.getUuid();
-  props_().setProperty(who === 'v' ? 'auth2' : 'auth', JSON.stringify({ salt: salt, hash: hash_(salt, String(p).trim()), def: false }));
-}
-function passChange_(p, me) {
-  var e = passOk_(p, me || 'c'); if (e) return { ok: false, error: e };
-  passSet_(p, me || 'c');
-  return { ok: true };
-}
-// đổi tên hai người; chồng (chủ sổ) đặt / đổi / tắt mật khẩu của vợ
-function userSet_(b, me) {
-  var P = props_(), u = users_(), res = { ok: true };
-  if (b.names) {
-    var n = { c: String(b.names.c || '').trim().slice(0, 20) || 'Chồng', v: String(b.names.v || '').trim().slice(0, 20) || 'Vợ' };
-    P.setProperty('users', JSON.stringify(n));
-  }
-  if (b.vPass !== undefined) {
-    if (me !== 'c') return { ok: false, error: 'Chỉ chủ sổ mới đặt được mật khẩu cho người kia' };
-    if (b.vPass === '') P.deleteProperty('auth2');
-    else { var e = passOk_(b.vPass, 'v'); if (e) return { ok: false, error: e }; passSet_(b.vPass, 'v'); }
-  }
-  bump_();
-  res.users = users_();
-  return res;
-}
-
-/* ---------- Cài đặt ---------- */
-function cats_() {
-  var P = props_(), raw = P.getProperty('cats');
-  if (raw) {
-    try {
-      var c = JSON.parse(raw);
-      if (c && c.chi && c.chi.length) {
-        if (!P.getProperty('catsV2')) { // lần đầu có nhóm đầu tư: thêm vào danh mục anh đã sửa
-          var add = function (list, def) {
-            if (list.some(function (x) { return /đầu tư/i.test(x); })) return list;
-            var inv = def.filter(function (x) { return / \/ /.test(x); });
-            return list.slice(0, -1).concat(inv, list.slice(-1));
-          };
-          c = { chi: add(c.chi, DEF_CATS.chi), thu: add(c.thu, DEF_CATS.thu) };
-          P.setProperty('cats', JSON.stringify(c)); P.setProperty('catsV2', '1');
-        }
-        if (!P.getProperty('catsV3')) { // thêm mục Cà phê – trà sữa ngay sau Ăn uống
-          if (!c.chi.some(function (x) { return /ca phe|cafe|coffee|tra sua/.test(normVN_(x)); })) {
-            var ai = -1; c.chi.forEach(function (x, i) { if (ai < 0 && /an uong/.test(normVN_(x))) ai = i; });
-            c.chi.splice(ai + 1, 0, 'Cà phê – trà sữa');
-            P.setProperty('cats', JSON.stringify(c));
-          }
-          P.setProperty('catsV3', '1');
-        }
-        return c;
-      }
-    } catch (e) {}
-  }
-  return DEF_CATS;
-}
-
-function cleanList_(a, last) {
-  var seen = {}, out = [];
-  (a || []).forEach(function (s) {
-    s = String(s || '').replace(/\s+/g, ' ').replace(/\s*\/\s*/g, ' / ').trim().slice(0, 60);
-    if (s && !seen[s.toLowerCase()]) { seen[s.toLowerCase()] = 1; out.push(s); }
-  });
-  if (out.map(function (x) { return x.toLowerCase(); }).indexOf(last.toLowerCase()) < 0) out.push(last);
-  return out.slice(0, 40);
-}
-
-// ngân sách riêng từng người (chồng 'budget', vợ 'budget_v')
-function budKey_() { return ME_ === 'v' ? 'budget_v' : 'budget'; }
-// số dư gốc của 2 ví (tiền mặt / ngân hàng), riêng từng người; số dư hiện tại = gốc + thu − chi ± chuyển (app tính)
-function projects_() { try { return JSON.parse(props_().getProperty('projects') || '[]') || []; } catch (e) { return []; } }
-function balKey_() { return ME_ === 'v' ? 'bal_v' : 'bal'; }
-function bal_() { try { var b = JSON.parse(props_().getProperty(balKey_()) || 'null'); if (b) return b; } catch (e) {} return null; }
-function budget_() {
-  try { var b = JSON.parse(props_().getProperty(budKey_()) || 'null'); if (b) return b; } catch (e) {}
-  return { total: 0, cats: {} };
-}
-
-function cfgSet_(b) {
-  var P = props_(), res = { ok: true };
-  bump_();
-  if (b.projects) { var pl = []; b.projects.forEach(function (n) { n = String(n || '').trim().slice(0, 60); if (n && pl.indexOf(n) < 0) pl.push(n); }); P.setProperty('projects', JSON.stringify(pl)); res.projects = pl; }
-  if (b.bal) { var sg = function (v) { return Math.abs(numOf_(v)) * (/^\s*-/.test(String(v)) ? -1 : 1); }, bl = { tm: sg(b.bal.tm), nh: sg(b.bal.nh) }; /* số dư gốc có thể âm */ P.setProperty(balKey_(), JSON.stringify(bl)); res.bal = bl; }
-  if (b.budget) {
-    var cl = { total: Math.max(0, numOf_(b.budget.total)), cats: {} };
-    Object.keys(b.budget.cats || {}).slice(0, 40).forEach(function (k) {
-      var v = Math.max(0, numOf_(b.budget.cats[k])); if (v) cl.cats[String(k).slice(0, 40)] = v;
+function newSalt_() { return Utilities.getUuid().replace(/-/g, '').slice(0, 16); }
+function userMake_(name, role, pass) { const salt = newSalt_(); return { id: newSalt_(), name: name, role: role, salt: salt, hash: passHash_(salt, pass), def: pass === DEFAULT_PASS ? 1 : 0 }; }
+let usersMemo_ = null;
+function usersLoad_() {
+  if (usersMemo_) return usersMemo_;
+  const p = PropertiesService.getScriptProperties();
+  let list = null;
+  try { list = JSON.parse(p.getProperty('users') || 'null'); } catch (e) { list = null; }
+  if (!Array.isArray(list) || !list.length) {   // lần đầu: lấy từ 4 khối mã trong code (bỏ mã mẫu), thiếu quản trị thì tạo admin/admin
+    list = [];
+    const seen = {};
+    [[ADMINS, 'admin'], [MANAGERS, 'mgr'], [VIEWERS, 'viewer'], [ENTRIES, 'entry']].forEach(function (b) {
+      Object.keys(b[0]).forEach(function (code) {
+        const name = String(b[0][code] || '').trim();
+        if (!code || /^DOI-MA-/i.test(code) || !name || seen[code]) return;
+        seen[code] = 1; list.push(userMake_(name, b[1], code));
+      });
     });
-    P.setProperty(budKey_(), JSON.stringify(cl));
-    res.budget = cl;
+    if (!list.some(function (u) { return u.role === 'admin'; })) list.unshift(userMake_(list.some(function (u) { return u.name === 'Quản trị'; }) ? 'Quản trị viên' : 'Quản trị', 'admin', DEFAULT_PASS));
+    p.setProperty('users', JSON.stringify(list));
   }
-  if (b.cats) {
-    var c = { chi: cleanList_(b.cats.chi, 'Chi khác'), thu: cleanList_(b.cats.thu, 'Thu khác') };
-    P.setProperty('cats', JSON.stringify(c));
-    res.cats = c;
+  usersMemo_ = list;
+  return list;
+}
+function usersSave_(list) { usersMemo_ = list; PropertiesService.getScriptProperties().setProperty('users', JSON.stringify(list)); }
+function roleOf_(token) {
+  const t = String(token || '');
+  if (!t) return null;
+  const list = usersLoad_();
+  for (let i = 0; i < list.length; i++) {
+    const u = list[i];
+    if (u.hash === passHash_(u.salt, t)) return { role: u.role === 'mgr' ? 'admin' : u.role, mgr: u.role === 'mgr', name: u.name, id: u.id, def: !!u.def };
   }
-  if (b.model !== undefined) P.setProperty('gemModel', String(b.model || '').trim());
-  if (b.key !== undefined) {
-    var k = String(b.key || '').replace(/\s+/g, '');
-    if (!k) { P.deleteProperty('gemKey'); P.deleteProperty('gemModels'); res.hasKey = false; return res; }
-    var m = modelsFetch_(k);
-    if (!m.ok) return { ok: false, error: m.error };
-    P.setProperty('gemKey', k);
-    P.setProperty('gemModels', JSON.stringify({ t: Date.now(), list: m.list }));
-    res.hasKey = true;
-    res.model = m.list[0] || '';
+  return null;
+}
+// Quản lý tài khoản (chỉ Quản trị, không phải Quản lý) + tự đổi mật khẩu (mọi người)
+function usersAct_(who, action, body) {
+  const list = usersLoad_().slice(), clean = function (v) { return cleanText_(v, 40); };
+  const passOk = function (pw) { pw = String(pw || ''); if (pw.length < 4) return 'mật khẩu phải có ít nhất 4 ký tự.'; if (pw.length > 64) return 'mật khẩu quá dài.'; return ''; };
+  const used = function (pw, exceptId) { return list.some(function (u) { return u.id !== exceptId && u.hash === passHash_(u.salt, pw); }); };
+  const view = function () { return list.map(function (u) { return { id: u.id, name: u.name, role: u.role, def: !!u.def, me: u.id === who.id }; }); };
+  if (action === 'passChange') {
+    const me = list.find(function (u) { return u.id === who.id; }), pw = String(body.pass || '');
+    if (!me) return reject_('không thấy tài khoản.');
+    const e = passOk(pw); if (e) return reject_(e);
+    if (pw === DEFAULT_PASS) return reject_('hãy chọn mật khẩu khác "' + DEFAULT_PASS + '".');
+    if (used(pw, me.id)) return reject_('mật khẩu này trùng với tài khoản khác, hãy chọn mật khẩu khác.');
+    me.salt = newSalt_(); me.hash = passHash_(me.salt, pw); me.def = 0; usersSave_(list);
+    return out_({ ok: true });
   }
-  return res;
+  if (who.role !== 'admin' || who.mgr) return out_({ ok: false, error: 'Chỉ quản trị viên mới quản lý được tài khoản.' });
+  if (action === 'usersList') return out_({ ok: true, users: view() });
+  if (action === 'userSave') {
+    const u = body.user || {}, name = clean(u.name), role = ROLE_KEYS.indexOf(u.role) >= 0 ? u.role : '', pw = String(u.pass || '');
+    if (!name) return reject_('chưa nhập tên.');
+    if (!role) return reject_('vai trò không hợp lệ.');
+    const cur = u.id ? list.find(function (x) { return x.id === u.id; }) : null;
+    if (u.id && !cur) return reject_('không thấy tài khoản (có thể đã bị xoá).');
+    if (list.some(function (x) { return x !== cur && x.name.toLowerCase() === name.toLowerCase(); })) return reject_('tên "' + name + '" đã có, mỗi người một tên riêng.');
+    if (!cur && !pw) return reject_('chưa nhập mật khẩu cho tài khoản mới.');
+    if (pw) { const e = passOk(pw); if (e) return reject_(e); if (used(pw, cur ? cur.id : '')) return reject_('mật khẩu này trùng với tài khoản khác, hãy chọn mật khẩu khác.'); }
+    if (cur && cur.role === 'admin' && role !== 'admin' && list.filter(function (x) { return x.role === 'admin'; }).length < 2) return reject_('phải còn ít nhất một quản trị viên.');
+    if (cur) { cur.name = name; cur.role = role; if (pw) { cur.salt = newSalt_(); cur.hash = passHash_(cur.salt, pw); cur.def = pw === DEFAULT_PASS ? 1 : 0; } }
+    else list.push(userMake_(name, role, pw));
+    usersSave_(list);
+    return out_({ ok: true, users: view() });
+  }
+  if (action === 'userDel') {
+    const cur = list.find(function (x) { return x.id === String(body.id || ''); });
+    if (!cur) return reject_('không thấy tài khoản.');
+    if (cur.id === who.id) return reject_('không xoá được chính tài khoản đang đăng nhập.');
+    if (cur.role === 'admin' && list.filter(function (x) { return x.role === 'admin'; }).length < 2) return reject_('phải còn ít nhất một quản trị viên.');
+    usersSave_(list.filter(function (x) { return x !== cur; }));
+    return out_({ ok: true, users: list.filter(function (x) { return x !== cur; }).map(function (u) { return { id: u.id, name: u.name, role: u.role, def: !!u.def, me: u.id === who.id }; }) });
+  }
+  return reject_('thao tác không hợp lệ.');
 }
 
-/* ---------- Âm lịch (dùng chung với app; sửa trong lunar.js) ---------- */
-/*LUNAR*//* Âm lịch Việt Nam – thuật toán Hồ Ngọc Đức (múi giờ +7) */
-var AL = (function () {
-  var PI = Math.PI, TZ = 7;
-  function INT(d) { return Math.floor(d); }
-  function jdFromDate(dd, mm, yy) {
-    var a = INT((14 - mm) / 12), y = yy + 4800 - a, m = mm + 12 * a - 3;
-    var jd = dd + INT((153 * m + 2) / 5) + 365 * y + INT(y / 4) - INT(y / 100) + INT(y / 400) - 32045;
-    if (jd < 2299161) jd = dd + INT((153 * m + 2) / 5) + 365 * y + INT(y / 4) - 32083;
-    return jd;
-  }
-  function jdToDate(jd) {
-    var a, b, c;
-    if (jd > 2299160) { a = jd + 32044; b = INT((4 * a + 3) / 146097); c = a - INT((b * 146097) / 4); }
-    else { b = 0; c = jd + 32082; }
-    var d = INT((4 * c + 3) / 1461), e = c - INT((1461 * d) / 4), m = INT((5 * e + 2) / 153);
-    return [e - INT((153 * m + 2) / 5) + 1, m + 3 - 12 * INT(m / 10), b * 100 + d - 4800 + INT(m / 10)];
-  }
-  function NewMoon(k) {
-    var T = k / 1236.85, T2 = T * T, T3 = T2 * T, dr = PI / 180;
-    var Jd1 = 2415020.75933 + 29.53058868 * k + 0.0001178 * T2 - 0.000000155 * T3;
-    Jd1 = Jd1 + 0.00033 * Math.sin((166.56 + 132.87 * T - 0.009173 * T2) * dr);
-    var M = 359.2242 + 29.10535608 * k - 0.0000333 * T2 - 0.00000347 * T3;
-    var Mpr = 306.0253 + 385.81691806 * k + 0.0107306 * T2 + 0.00001236 * T3;
-    var F = 21.2964 + 390.67050646 * k - 0.0016528 * T2 - 0.00000239 * T3;
-    var C1 = (0.1734 - 0.000393 * T) * Math.sin(M * dr) + 0.0021 * Math.sin(2 * dr * M);
-    C1 = C1 - 0.4068 * Math.sin(Mpr * dr) + 0.0161 * Math.sin(dr * 2 * Mpr);
-    C1 = C1 - 0.0004 * Math.sin(dr * 3 * Mpr);
-    C1 = C1 + 0.0104 * Math.sin(dr * 2 * F) - 0.0051 * Math.sin(dr * (M + Mpr));
-    C1 = C1 - 0.0074 * Math.sin(dr * (M - Mpr)) + 0.0004 * Math.sin(dr * (2 * F + M));
-    C1 = C1 - 0.0004 * Math.sin(dr * (2 * F - M)) - 0.0006 * Math.sin(dr * (2 * F + Mpr));
-    C1 = C1 + 0.0010 * Math.sin(dr * (2 * F - Mpr)) + 0.0005 * Math.sin(dr * (2 * Mpr + M));
-    var deltat = T < -11 ? 0.001 + 0.000839 * T + 0.0002261 * T2 - 0.00000845 * T3 - 0.000000081 * T * T3 : -0.000278 + 0.000265 * T + 0.000262 * T2;
-    return Jd1 + C1 - deltat;
-  }
-  function SunLongitude(jdn) {
-    var T = (jdn - 2451545.0) / 36525, T2 = T * T, dr = PI / 180;
-    var M = 357.52910 + 35999.05030 * T - 0.0001559 * T2 - 0.00000048 * T * T2;
-    var L0 = 280.46645 + 36000.76983 * T + 0.0003032 * T2;
-    var DL = (1.914600 - 0.004817 * T - 0.000014 * T2) * Math.sin(dr * M);
-    DL = DL + (0.019993 - 0.000101 * T) * Math.sin(dr * 2 * M) + 0.000290 * Math.sin(dr * 3 * M);
-    var L = (L0 + DL) * dr;
-    return L - PI * 2 * INT(L / (PI * 2));
-  }
-  function sunLong6(dn) { return INT(SunLongitude(dn - 0.5 - TZ / 24) / PI * 6); }
-  function newMoonDay(k) { return INT(NewMoon(k) + 0.5 + TZ / 24); }
-  function month11(yy) {
-    var k = INT((jdFromDate(31, 12, yy) - 2415021) / 29.530588853), nm = newMoonDay(k);
-    return sunLong6(nm) >= 9 ? newMoonDay(k - 1) : nm;
-  }
-  function leapOffset(a11) {
-    var k = INT((a11 - 2415021.076998695) / 29.530588853 + 0.5), last, i = 1, arc = sunLong6(newMoonDay(k + i));
-    do { last = arc; i++; arc = sunLong6(newMoonDay(k + i)); } while (arc !== last && i < 14);
-    return i - 1;
-  }
-  // dương → âm: [ngày, tháng, năm, nhuận]
-  function s2l(dd, mm, yy) {
-    var dn = jdFromDate(dd, mm, yy), k = INT((dn - 2415021.076998695) / 29.530588853);
-    var ms = newMoonDay(k + 1); if (ms > dn) ms = newMoonDay(k);
-    var a11 = month11(yy), b11 = a11, ly;
-    if (a11 >= ms) { ly = yy; a11 = month11(yy - 1); } else { ly = yy + 1; b11 = month11(yy + 1); }
-    var ld = dn - ms + 1, diff = INT((ms - a11) / 29), leap = 0, lm = diff + 11;
-    if (b11 - a11 > 365) { var lo = leapOffset(a11); if (diff >= lo) { lm = diff + 10; if (diff === lo) leap = 1; } }
-    if (lm > 12) lm -= 12;
-    if (lm >= 11 && diff < 4) ly -= 1;
-    return [ld, lm, ly, leap];
-  }
-  // âm → dương: [ngày, tháng, năm] (0 nếu không có)
-  function l2s(ld, lm, ly, leap) {
-    var a11, b11;
-    if (lm < 11) { a11 = month11(ly - 1); b11 = month11(ly); } else { a11 = month11(ly); b11 = month11(ly + 1); }
-    var k = INT(0.5 + (a11 - 2415021.076998695) / 29.530588853), off = lm - 11;
-    if (off < 0) off += 12;
-    if (b11 - a11 > 365) {
-      var lo = leapOffset(a11), lmn = lo - 2; if (lmn < 0) lmn += 12;
-      if (leap && lm !== lmn) return [0, 0, 0];
-      if (leap || off >= lo) off += 1;
-    }
-    return jdToDate(newMoonDay(k + off) + ld - 1);
-  }
-  var CAN = ['Giáp', 'Ất', 'Bính', 'Đinh', 'Mậu', 'Kỷ', 'Canh', 'Tân', 'Nhâm', 'Quý'];
-  var CHI = ['Tý', 'Sửu', 'Dần', 'Mão', 'Thìn', 'Tỵ', 'Ngọ', 'Mùi', 'Thân', 'Dậu', 'Tuất', 'Hợi'];
-  var TK = ['Xuân phân', 'Thanh minh', 'Cốc vũ', 'Lập hạ', 'Tiểu mãn', 'Mang chủng', 'Hạ chí', 'Tiểu thử', 'Đại thử', 'Lập thu', 'Xử thử', 'Bạch lộ',
-    'Thu phân', 'Hàn lộ', 'Sương giáng', 'Lập đông', 'Tiểu tuyết', 'Đại tuyết', 'Đông chí', 'Tiểu hàn', 'Đại hàn', 'Lập xuân', 'Vũ thủy', 'Kinh trập'];
-  var GIO_HD = ['110100101100', '001101001011', '110011010010', '101100110100', '001011001101', '010010110011'];
-  function info(dd, mm, yy) {
-    var l = s2l(dd, mm, yy), jd = jdFromDate(dd, mm, yy), dc = (jd + 1) % 12, hd = [];
-    var g = GIO_HD[dc % 6];
-    for (var i = 0; i < 12; i++) if (g.charAt(i) === '1') hd.push(CHI[i] + ' (' + ((i * 2 + 23) % 24) + '–' + ((i * 2 + 1) % 24) + 'h)');
-    return {
-      d: l[0], m: l[1], y: l[2], leap: l[3],
-      canChiNgay: CAN[(jd + 9) % 10] + ' ' + CHI[dc],
-      canChiThang: CAN[(l[2] * 12 + l[1] + 3) % 10] + ' ' + CHI[(l[1] + 1) % 12],
-      canChiNam: CAN[(l[2] + 6) % 10] + ' ' + CHI[(l[2] + 8) % 12],
-      tietKhi: TK[INT(SunLongitude(jd - 0.5 - TZ / 24 + 1) / PI * 12)],
-      gioHD: hd
-    };
-  }
-  function yearName(ly) { return CAN[(ly + 6) % 10] + ' ' + CHI[(ly + 8) % 12]; }
-  return { s2l: s2l, l2s: l2s, info: info, yearName: yearName, jd: jdFromDate };
-})();
-/*END LUNAR*/
+// 2) Tên tab và vị trí cột.
+const SHEET_NAME = 'TRANG TRẠI Q.NINH-QB';
+const FIRST_ROW = 3;
+const COL = { date: 1, deaths: 5, white: 6, red: 7, broken: 8, huy: 9, notes: 13, by: 14 };
+const TZ_VN = 'Asia/Ho_Chi_Minh';
 
-/* ---------- Nhắc ngày giỗ trên điện thoại qua Google Calendar ---------- */
-var CAL_NAME = 'Ngày & sự kiện – Thu chi gia đình', CAL_YEARS = 5;
-function pad2_(n) { return (n < 10 ? '0' : '') + n; }
-function evCal_() {
-  var P = props_(), id = P.getProperty('calId'), cal = null;
-  if (id) { try { cal = CalendarApp.getCalendarById(id); } catch (e) {} }
-  if (cal) { try { if (cal.getName() !== CAL_NAME) cal.setName(CAL_NAME); } catch (e) {} }
-  if (!cal) {
-    cal = CalendarApp.createCalendar(CAL_NAME, { color: CalendarApp.Color.RED, timeZone: 'Asia/Ho_Chi_Minh' });
-    P.setProperty('calId', cal.getId());
-  }
-  return cal;
+// ===== Bộ nhớ đệm (CacheService) =====
+// Đọc Google Sheet rất chậm (vài giây), nên kết quả đọc được nhớ lại ~45 giây và dùng chung cho mọi người.
+// Mỗi lần ai đó GHI (qua app) thì đổi "đời" bộ nhớ đệm -> mọi người thấy số mới ngay.
+// Nếu bạn sửa thẳng trong Google Sheet, app sẽ thấy sau tối đa ~45 giây.
+const CACHE_SECONDS = 45;
+function cacheGen_() {
+  try {
+    const c = CacheService.getScriptCache(); let g = c.get('gen');
+    if (!g) { g = String(Date.now()); c.put('gen', g, 21600); }
+    return g;
+  } catch (e) { return '0'; }
 }
-// ngày dương của sự kiện trong năm yr (năm âm nếu theo âm lịch); tháng thiếu không có ngày 30 → 29
-function evOccIn_(ev, yr) {
-  if (ev.cal === 'duong') {
-    var dmax = new Date(Date.UTC(yr, ev.m, 0)).getUTCDate();
-    return yr + '-' + pad2_(ev.m) + '-' + pad2_(Math.min(ev.d, dmax));
-  }
-  var s = AL.l2s(ev.d, ev.m, yr, 0); if (!s[0]) return '';
-  if (ev.d === 30) { var b = AL.s2l(s[0], s[1], s[2]); if (b[0] !== 30 || b[1] !== ev.m) s = AL.l2s(29, ev.m, yr, 0); }
-  return s[2] + '-' + pad2_(s[1]) + '-' + pad2_(s[0]);
+function bumpGen_() { try { CacheService.getScriptCache().put('gen', String(Date.now()) + Math.floor(Math.random() * 1000), 21600); } catch (e) { /* bỏ qua */ } }
+// Ai đó sửa thẳng trong Google Sheet -> đổi đời bộ nhớ đệm ngay để app thấy số mới (Google tự gọi hàm này mỗi lần sửa ô bằng tay)
+function onEdit(e) { bumpGen_(); }
+function cacheGet_(name, gen) {
+  try {
+    const c = CacheService.getScriptCache(), k = name + gen, n = Number(c.get(k + '#n'));
+    if (!n) return null;
+    const keys = []; for (let i = 0; i < n; i++) keys.push(k + '#' + i);
+    const m = c.getAll(keys); let text = '';
+    for (let i = 0; i < n; i++) { const part = m[k + '#' + i]; if (part === undefined || part === null) return null; text += part; }
+    return JSON.parse(text);
+  } catch (e) { return null; }
 }
-function evOccs_(ev, n) {
-  var t = Utilities.formatDate(new Date(), 'Asia/Ho_Chi_Minh', 'yyyy-MM-dd'), p = t.split('-');
-  var base = ev.cal === 'duong' ? +p[0] : AL.s2l(+p[2], +p[1], +p[0])[2], out = [];
-  for (var k = -1; out.length < n && k < n + 2; k++) { var iso = evOccIn_(ev, base + k); if (iso && iso >= t) out.push({ iso: iso, yr: base + k }); }
+function cachePut_(name, gen, obj) {
+  try {
+    const text = JSON.stringify(obj), k = name + gen, put = {}, size = 30000; let n = 0;
+    for (let i = 0; i < text.length; i += size) put[k + '#' + (n++)] = text.slice(i, i + size);
+    put[k + '#n'] = String(n);
+    CacheService.getScriptCache().putAll(put, CACHE_SECONDS);
+  } catch (e) { /* quá lớn hoặc lỗi: bỏ qua, lần sau đọc lại Sheet */ }
+}
+// Khối số liệu tab trứng (ngày + cột E..N) đọc từ Sheet hoặc từ bộ nhớ đệm
+function listRaw_(ss, sheet) {
+  const gen = cacheGen_(), hit = cacheGet_('listRaw', gen);
+  if (hit) return hit;
+  const d = readDates_(ss, sheet);
+  const block = d.count ? sheet.getRange(FIRST_ROW, COL.deaths, d.count, COL.by - COL.deaths + 1).getValues() : [];
+  const raw = { count: d.count, keys: d.keys, block: block };
+  cachePut_('listRaw', gen, raw);
+  return raw;
+}
+
+function todayVn_() { return Utilities.formatDate(new Date(), TZ_VN, 'yyyy-MM-dd'); }
+function addDays_(iso, n) {
+  const d = new Date(iso + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() + n);
+  return Utilities.formatDate(d, 'UTC', 'yyyy-MM-dd');
+}
+function loadSubs_(props) {
+  try { const s = JSON.parse(props.getProperty('submissions') || '{}'); return s && typeof s === 'object' ? s : {}; } catch (err) { return {}; }
+}
+// Các ngày ĐÃ có số liệu trong sổ (đã được duyệt / quản trị viên đã nhập): tài khoản nhập liệu không được sửa nữa.
+// Lưu trong Script Properties 'lockedDates' để đường nhanh không phải mở Sheet; làm mới mỗi lần 'list', cập nhật khi duyệt.
+function lockedFrom_(dates, block) {
+  const out = [];
+  block.forEach(function (r, i) {
+    const key = dates.keys[i], white = r[COL.white - COL.deaths];
+    if (key && white !== '' && white !== null && isFinite(Number(white))) out.push(key);
+  });
   return out;
 }
-function evTitle_(ev, yr) {
-  var nth = ev.y && yr > ev.y ? (ev.k === 'gio' ? ' (' + (yr - ev.y) + ' năm)' : ev.k === 'sn' ? ' (' + (yr - ev.y) + ' tuổi)' : '') : '';
-  return ev.n + nth;
+function loadLocked_(props) {
+  const raw = props.getProperty('lockedDates');
+  if (raw === null) {
+    const ss = SpreadsheetApp.getActiveSpreadsheet(), sheet = ss.getSheetByName(SHEET_NAME);
+    if (!sheet) return [];
+    const dates = readDates_(ss, sheet);
+    const block = dates.count ? sheet.getRange(FIRST_ROW, COL.deaths, dates.count, COL.by - COL.deaths + 1).getValues() : [];
+    const list = lockedFrom_(dates, block);
+    props.setProperty('lockedDates', JSON.stringify(list));
+    return list;
+  }
+  try { const a = JSON.parse(raw); return Array.isArray(a) ? a : []; } catch (err) { return []; }
 }
-// tạo lại các lần nhắc của 1 sự kiện; trả '' hoặc lỗi
-function calSync_(ev, del) {
-  var P = props_();
+function saveSubs_(props, subs) { props.setProperty('submissions', JSON.stringify(subs)); props.setProperty('subsVer', String((Number(props.getProperty('subsVer')) || 0) + 1)); }
+// Kiểm tra số liệu nhập liệu gửi lên; trả về chuỗi lỗi hoặc ''
+function checkEntry_(sheet, row, r) {
+  const v = [r.whiteEggs, r.redEggs, r.brokenEggs, r.deaths].map(Number);
+  if (v.some(function (x) { return !isFinite(x) || x < 0 || x > 1000000; })) return 'số liệu không hợp lệ.';
+  const prevFlock = row - 1 >= FIRST_ROW ? Number(sheet.getRange(row - 1, 4).getValue()) : NaN;
+  if (isFinite(prevFlock) && v[3] > prevFlock) return 'số gà chết lớn hơn số gà hiện có (' + prevFlock + ').';
+  return '';
+}
+// Ghi một bản nhập liệu đã được duyệt vào sổ: chỉ Chết / Trứng nguyên / Đỏ / Vỡ + ghi chú + người nhập (giữ cột Huỷ)
+function writeEntryRow_(sheet, row, r, by) {
+  if (!String(sheet.getRange(2, COL.by).getValue() || '').trim()) sheet.getRange(2, COL.by).setValue('Người nhập');
+  if (!String(sheet.getRange(2, COL.notes).getValue() || '').trim()) sheet.getRange(2, COL.notes).setValue('Ghi chú');
+  sheet.getRange(row, COL.deaths, 1, 4).setValues([[Math.floor(Number(r.deaths)), Math.floor(Number(r.whiteEggs)), Math.floor(Number(r.redEggs)) || '', Math.floor(Number(r.brokenEggs)) || '']]);
+  sheet.getRange(row, COL.notes).setValue(String(r.notes || '').slice(0, 240));
+  sheet.getRange(row, COL.by).setValue(by);
+  SpreadsheetApp.flush();
+}
+function reject_(message) { return out_({ ok: false, error: 'Không được lưu: ' + message }); }
+
+function out_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}
+
+// Mở địa chỉ /exec trên trình duyệt -> hiện ứng dụng. Có ?token=... -> kiểm tra kết nối.
+function doGetTrong_(e) {
+  const params = (e && e.parameter) || {};
+  if (params.token !== undefined) return handle_(params.token, { action: 'ping' });
+  let page;
+  try { page = HtmlService.createHtmlOutputFromFile('Index').getContent(); }
+  catch (err) { return HtmlService.createHtmlOutput('<meta http-equiv="refresh" content="0;url=' + APP_URL + '"><a href="' + APP_URL + '">Mở Quản lý trại gà</a>'); }   // máy chủ không chứa trang: chuyển sang GitHub Pages
+  const html = page
+    .replace("const DEFAULT_SYNC_URL = '';", "const DEFAULT_SYNC_URL = '" + ScriptApp.getService().getUrl() + "';");
+  return HtmlService.createHtmlOutput(html)
+    .setTitle('Quản lý trại gà')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+function doPostTrong_(e) {
+  let body;
   try {
-    var map = {}; try { map = JSON.parse(P.getProperty('evCal') || '{}'); } catch (e) {}
-    if (!map[ev.id] && (del || P.getProperty('calOn') !== '1')) return '';
-    var cal = evCal_();
-    (map[ev.id] || []).forEach(function (x) { try { var e = cal.getEventById(x.i || x); if (e) e.deleteEvent(); } catch (er) {} });
-    var ids = [];
-    if (!del && P.getProperty('calOn') === '1') evOccs_(ev, CAL_YEARS).forEach(function (o) { ids.push(calMake_(cal, ev, o)); });
-    if (ids.length) map[ev.id] = ids; else delete map[ev.id];
-    P.setProperty('evCal', JSON.stringify(map));
-    return '';
-  } catch (e) {
-    return /permission|quyền|authoriz/i.test(e.message) ? 'Máy chủ chưa có quyền Google Calendar – mở Apps Script, chạy hàm capQuyen một lần' : e.message;
+    body = JSON.parse(e.postData.contents);
+  } catch (err) {
+    return out_({ ok: false, error: 'Dữ liệu gửi lên không hợp lệ' });
   }
-}
-function calMake_(cal, ev, o) {
-  var p = o.iso.split('-'), st = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2], 1, 0)); // 8:00 giờ VN
-  var desc = (ev.cal === 'am' ? 'Ngày ' + ev.d + '/' + ev.m + ' âm lịch. ' : '') + (ev.note || '') + '\n(Tạo từ app Thu chi gia đình)';
-  var e = cal.createEvent(evTitle_(ev, o.yr), st, new Date(st.getTime() + 36e5), { description: desc });
-  e.removeAllReminders();
-  e.addPopupReminder(0);                                       // 8:00 sáng ngày giỗ
-  if (ev.r > 0) e.addPopupReminder(Math.min(ev.r, 28) * 1440); // trước N ngày, 8:00
-  return { i: e.getId(), d: o.iso };
+  return handle_(body.token, body);
 }
 
-// Tự gia hạn: chạy hằng tháng (trigger), luôn giữ đủ 5 lần sắp tới cho mọi ngày giỗ → năm nào cũng có nhắc
-function lichTuDong() {
-  var P = props_();
-  if (P.getProperty('calOn') !== '1') return 0;
-  var map = {}; try { map = JSON.parse(P.getProperty('evCal') || '{}'); } catch (e) {}
-  var cal = evCal_(), t = Utilities.formatDate(new Date(), 'Asia/Ho_Chi_Minh', 'yyyy-MM-dd'), n = 0;
-  events_().forEach(function (ev) {
-    var have = (map[ev.id] || []).filter(function (x) { return x.d && x.d >= t; }), days = have.map(function (x) { return x.d; });
-    evOccs_(ev, CAL_YEARS).forEach(function (o) { if (days.indexOf(o.iso) < 0) { have.push(calMake_(cal, ev, o)); n++; } });
-    map[ev.id] = have; // lần đã qua để lại trong lịch, chỉ bỏ khỏi danh sách theo dõi
+function num_(v) {
+  const n = Math.floor(Number(v));
+  return isFinite(n) && n > 0 ? n : 0;
+}
+
+function pad_(n) { return (n < 10 ? '0' : '') + n; }
+
+// Chọn múi giờ mà ô ngày hiển thị đúng 00:00 (tránh lệch ngày do khác múi giờ giữa Sheet và script).
+function pickTz_(ss, dateValues) {
+  const sample = dateValues.filter(function (v) { return v instanceof Date; })[0];
+  const candidates = [ss.getSpreadsheetTimeZone(), Session.getScriptTimeZone(), 'Asia/Ho_Chi_Minh', 'UTC'];
+  if (!sample) return candidates[0];
+  for (let i = 0; i < candidates.length; i++) {
+    if (Utilities.formatDate(sample, candidates[i], 'HH:mm') === '00:00') return candidates[i];
+  }
+  return candidates[0];
+}
+
+// Chuyển giá trị ô ở cột A thành 'yyyy-MM-dd' (nhận ô ngày thật, số seri, hoặc chữ dd/mm/yyyy).
+function keyOf_(value, display, tz) {
+  if (value instanceof Date) return Utilities.formatDate(value, tz, 'yyyy-MM-dd');
+  if (typeof value === 'number' && value > 30000 && value < 80000) {
+    const d = new Date(Date.UTC(1899, 11, 30) + Math.round(value) * 86400000);
+    return d.getUTCFullYear() + '-' + pad_(d.getUTCMonth() + 1) + '-' + pad_(d.getUTCDate());
+  }
+  const text = String(display || value || '').trim();
+  let m = text.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})/);
+  if (m) return m[3] + '-' + pad_(Number(m[2])) + '-' + pad_(Number(m[1]));
+  m = text.match(/^(\d{4})[\/\-.](\d{1,2})[\/\-.](\d{1,2})/);
+  if (m) return m[1] + '-' + pad_(Number(m[2])) + '-' + pad_(Number(m[3]));
+  return null;
+}
+
+function readDates_(ss, sheet) {
+  const count = Math.max(0, sheet.getLastRow() - FIRST_ROW + 1);
+  const range = count ? sheet.getRange(FIRST_ROW, COL.date, count, 1) : null;
+  const values = range ? range.getValues() : [];
+  const displays = range ? range.getDisplayValues() : [];
+  const tz = pickTz_(ss, values.map(function (r) { return r[0]; }));
+  const rowOf = {};
+  const keys = [];
+  values.forEach(function (r, i) {
+    const key = keyOf_(r[0], displays[i][0], tz);
+    keys.push(key);
+    if (key && !rowOf[key]) rowOf[key] = FIRST_ROW + i;
   });
-  P.setProperty('evCal', JSON.stringify(map));
-  return n;
-}
-function calTrigger_(on) {
-  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'lichTuDong') ScriptApp.deleteTrigger(t); });
-  if (on) ScriptApp.newTrigger('lichTuDong').timeBased().onMonthDay(1).atHour(3).create();
+  return { count: count, rowOf: rowOf, keys: keys, values: values, displays: displays, tz: tz };
 }
 
-function calOn_(on) {
-  var P = props_();
-  P.setProperty('calOn', on ? '1' : '0');
-  var err = '', n = 0;
-  events_().forEach(function (ev) { if (err) return; err = calSync_(ev, !on); if (!err && on) n++; });
-  if (!err) { try { calTrigger_(on); } catch (e) { err = /permission|quyền|authoriz/i.test(e.message) ? 'Máy chủ chưa có quyền tự chạy hằng tháng – mở Apps Script, chạy hàm capQuyen một lần' : e.message; } }
-  if (err) { P.setProperty('calOn', '0'); try { calTrigger_(false); } catch (e) {} }
-  return { ok: !err, error: err, calOn: !err && on, n: n };
+// ===== Hai tab mới: XUẤT HÀNG và THU CHI (chỉ admin và viewer xem được; chỉ admin ghi) =====
+const SHEET_SALES = 'XUẤT HÀNG';
+const SHEET_FIN = 'THU CHI';
+// XUẤT HÀNG: A ngày | B trứng trắng | C đơn giá | D tiền trắng | E trứng vỡ | F trứng đỏ | G đơn giá đỏ | H tiền đỏ | I tổng tiền | K..N bảng theo đợt, O tên đợt
+// THU CHI:  chi = A ngày, B nội dung, C thành tiền, D mục chi phí;  thu = F ngày, G nội dung, H thành tiền;  góp vốn = I..L (công thức, chỉ đọc)
+const FIN_ACTIONS = { finList: 0, labList: 0, labFile: 0, labAdd: 1, labDel: 1, salesSet: 1, periodSet: 1, periodClear: 1, finAdd: 1, finEdit: 1, finClear: 1, tcCfgSet: 1 };
+
+function dateKeyAny_(v, tz) {
+  if (v instanceof Date) return Utilities.formatDate(v, tz, 'yyyy-MM-dd');
+  return keyOf_(v, '', tz);
+}
+// Số trứng trắng / đỏ từng ngày ở tab TRANG TRẠI (nguồn của cột Số lượng ở tab XUẤT HÀNG)
+function farmEggs_(ss, tz) {
+  const sh = ss.getSheetByName(SHEET_NAME), map = {};
+  if (!sh) return map;
+  const n = Math.max(0, sh.getLastRow() - FIRST_ROW + 1);
+  if (!n) return map;
+  sh.getRange(FIRST_ROW, 1, n, COL.red).getValues().forEach(function (x) {
+    const k = dateKeyAny_(x[0], tz);
+    if (!k || map[k]) return;
+    const w = Number(x[COL.white - 1]), r = Number(x[COL.red - 1]);
+    if ((isFinite(w) && w > 0) || (isFinite(r) && r > 0)) map[k] = { white: isFinite(w) ? Math.round(w) : 0, red: isFinite(r) ? Math.round(r) : 0 };
+  });
+  return map;
+}
+// ===== Tự nối cột Số lượng (trắng, đỏ) của tab XUẤT HÀNG với số trứng ở tab TRANG TRẠI =====
+// Ô số lượng đang trống / bằng 0 / nối sai dòng -> đặt công thức tra theo NGÀY sang tab TRANG TRẠI (Sheet tự cập nhật, không phụ thuộc app).
+// Nếu công thức không ra đúng số (ví dụ ngày ở hai tab khác kiểu) -> ghi thẳng số và đánh dấu ghi chú để lần sau tự cập nhật.
+const AUTO_NOTE = 'Tự lấy từ tab TRANG TRẠI';
+function salesQtyFormula_(row, farmCol) {
+  const s = "'" + SHEET_NAME.replace(/'/g, "''") + "'!", look = 'INDEX(' + s + '$' + farmCol + ':$' + farmCol + ';MATCH($A' + row + ';' + s + '$A:$A;0))';
+  return '=IFERROR(IF(' + look + '>0;' + look + ';"");"")';
+}
+function salesLinkPlan_(v, f, notes, eggs, tz, today) {
+  let pre = true; try { pre = PropertiesService.getScriptProperties().getProperty('qtyPre') !== '0'; } catch (e) { /* mặc định bật */ }
+  const plan = [], lo = shiftKey_(today, -7), hi = shiftKey_(today, 45);
+  v.forEach(function (x, i) {
+    const key = dateKeyAny_(x[0], tz);
+    if (!key) return;
+    const fe = eggs[key];
+    [[1, 'white'], [5, 'red']].forEach(function (p) {
+      const idx = p[0], want = fe ? fe[p[1]] : 0, cur = x[idx], fx = String(f[i][idx] || ''), curN = cur === '' || cur === null ? 0 : Number(cur);
+      const isAuto = fx.indexOf('MATCH(') >= 0;
+      if (fx) {
+        if (want > 0 && curN !== want) {
+          if (isAuto) plan.push({ i: i, idx: idx, want: want, mode: 'value' });
+          else if (!curN) plan.push({ i: i, idx: idx, want: want, mode: 'formula' });
+        }
+      } else if (cur === '' || cur === null || curN === 0) {
+        if (want > 0 || (pre && key >= lo && key <= hi)) plan.push({ i: i, idx: idx, want: want, mode: 'formula' });
+      } else if (String(notes[i][idx] || '') === AUTO_NOTE && want > 0 && curN !== want) {
+        plan.push({ i: i, idx: idx, want: want, mode: 'value' });
+      }
+    });
+  });
+  return plan;
+}
+function shiftKey_(key, days) {
+  const d = new Date(Date.UTC(+key.slice(0, 4), +key.slice(5, 7) - 1, +key.slice(8, 10)) + days * 86400000);
+  return d.toISOString().slice(0, 10);
+}
+// Đọc tab XUẤT HÀNG, sửa các ô số lượng lệch; trả về số ô đã sửa. Gọi khi đang giữ khóa ghi.
+function salesRelink_(ss, sheet, tz) {
+  const n = Math.max(0, sheet.getLastRow() - FIRST_ROW + 1);
+  if (!n) return 0;
+  const rng = sheet.getRange(FIRST_ROW, 1, n, 7);
+  const plan = salesLinkPlan_(rng.getValues(), rng.getFormulas(), rng.getNotes(), farmEggs_(ss, tz), tz, todayVn_());
+  if (!plan.length) return 0;
+  const cell = function (a) { return sheet.getRange(FIRST_ROW + a.i, a.idx + 1); };
+  const fmt = function (c, a) { try { sheet.getRange(FIRST_ROW, a.idx + 1).copyTo(c, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false); } catch (e) { c.setNumberFormat('#,##0'); } };
+  const asValue = function (a) { const c = cell(a); c.setValue(a.want); c.setNote(AUTO_NOTE); fmt(c, a); };
+  plan.forEach(function (a) {
+    if (a.mode === 'value') { asValue(a); return; }
+    const c = cell(a); c.setFormula(salesQtyFormula_(FIRST_ROW + a.i, a.idx === 1 ? 'F' : 'G')); if (a.want > 0) { c.setNote(''); fmt(c, a); }
+  });
+  SpreadsheetApp.flush();
+  // kiểm tra lại: công thức phải ra đúng số trứng của ngày đó, không thì ghi thẳng số
+  const after = sheet.getRange(FIRST_ROW, 1, n, 7).getValues();
+  plan.forEach(function (a) {
+    if (a.mode !== 'formula') return;
+    const got = after[a.i][a.idx];
+    if (a.want > 0 && Number(got) !== a.want) asValue(a);
+    else if (a.want === 0 && got !== '' && got !== null && Number(got) !== 0) {   // công thức báo lỗi -> bỏ, và thôi không đặt sẵn công thức nữa
+      cell(a).clearContent(); try { PropertiesService.getScriptProperties().setProperty('qtyPre', '0'); } catch (e) { /* bỏ qua */ }
+    }
+  });
+  SpreadsheetApp.flush();
+  return plan.length;
+}
+function money_(v) { const n = Number(v); return isFinite(n) ? Math.round(n) : 0; }
+function cleanText_(v, n) { return String(v == null ? '' : v).replace(/[\r\n\t]+/g, ' ').trim().slice(0, n); }
+function dateCell_(iso, ss) {
+  const tz = ss.getSpreadsheetTimeZone();
+  return Utilities.parseDate(iso + ' 12:00:00', tz, 'yyyy-MM-dd HH:mm:ss');
+}
+function lastRowOf_(sheet, cols) {
+  const n = Math.max(0, sheet.getLastRow() - FIRST_ROW + 1);
+  if (!n) return FIRST_ROW - 1;
+  const vals = sheet.getRange(FIRST_ROW, 1, n, 8).getValues();
+  let last = FIRST_ROW - 1;
+  vals.forEach(function (r, i) { if (cols.some(function (c) { return r[c - 1] !== '' && r[c - 1] !== null; })) last = FIRST_ROW + i; });
+  return last;
 }
 
-/* ---------- Ngày giỗ & sự kiện (lịch vạn niên) ---------- */
-// {id, n: tên, k: gio|sn|khac, cal: am|duong, d, m, y: năm mất / năm sinh (tuỳ chọn), r: nhắc trước (ngày), note}
-function events_() {
-  try { return JSON.parse(props_().getProperty('events') || '[]'); } catch (e) { return []; }
+function finList_(ss, who, fresh) {
+  const gen = cacheGen_(), hit = fresh ? null : cacheGet_('finList', gen);
+  if (hit) { hit.role = who.role; hit.today = todayVn_(); return out_(hit); }
+  const res = finListBuild_(ss, who);
+  if (res && res.ok) cachePut_('finList', gen, res);
+  return out_(res);
 }
+function finListBuild_(ss, who) {
+  const sales = ss.getSheetByName(SHEET_SALES), fin = ss.getSheetByName(SHEET_FIN);
+  if (!sales || !fin) return { ok: false, error: 'Không thấy tab "' + SHEET_SALES + '" hoặc "' + SHEET_FIN + '" trong file' };
+  const tz = ss.getSpreadsheetTimeZone();
+  const out = { ok: true, role: who.role, sales: [], periods: [], periodTotal: null, chi: [], thu: [], holders: [], today: todayVn_(), tcCfg: tcCfgRead_() };
 
-function evSave_(e) {
-  var n = String(e.n || '').trim().slice(0, 80);
-  var d = Math.round(+e.d), m = Math.round(+e.m);
-  if (!n) return { ok: false, error: 'Nhập tên (vd: Sinh nhật mẹ)' };
-  if (!(d >= 1 && d <= (e.cal === 'duong' ? 31 : 30)) || !(m >= 1 && m <= 12)) return { ok: false, error: 'Ngày tháng không hợp lệ' };
-  var ev = {
-    id: String(e.id || newId_()), n: n,
-    k: ['gio', 'sn', 'khac'].indexOf(e.k) >= 0 ? e.k : 'gio',
-    cal: e.cal === 'duong' ? 'duong' : 'am', d: d, m: m,
-    y: +e.y >= 1900 && +e.y <= 2100 ? Math.round(+e.y) : 0,
-    r: Math.max(0, Math.min(60, Math.round(+e.r || 0))),
-    note: String(e.note || '').slice(0, 200)
-  };
-  var list = events_(), i = -1;
-  for (var j = 0; j < list.length; j++) if (list[j].id === ev.id) i = j;
-  if (i >= 0) list[i] = ev; else list.push(ev);
-  if (list.length > 200) return { ok: false, error: 'Tối đa 200 sự kiện' };
-  props_().setProperty('events', JSON.stringify(list));
-  return { ok: true, ev: ev, events: list, calErr: calSync_(ev) };
-}
-
-function evDel_(id) {
-  calSync_({ id: id }, true);
-  var list = events_().filter(function (x) { return x.id !== id; });
-  props_().setProperty('events', JSON.stringify(list));
-  return { ok: true, events: list };
-}
-
-/* ---------- Ảnh gia đình (thư mục trên Google Drive) ----------
-   App thu nhỏ ảnh trên điện thoại (cạnh dài ≤ 1600 px) rồi tải lên; ngày chụp + chú thích + người tải lưu ở phần mô tả tệp (JSON).
-   Ảnh bỏ thẳng vào thư mục trên Drive cũng hiện: ngày lấy theo tên tệp (2025-06-12…, IMG_20250612…) hoặc ngày tải lên. */
-var PHOTO_DIR = 'Ảnh gia đình – Thu chi';
-function pgen_() { return props_().getProperty('pgen') || '1'; }
-function phLock_(fn) {
-  var lock = LockService.getScriptLock(); lock.waitLock(20000);
-  try { var r = fn(); props_().setProperty('pgen', Date.now().toString(36) + Math.random().toString(36).slice(2, 5)); r.pgen = pgen_(); return r; } finally { lock.releaseLock(); }
-}
-function photoDir_() {
-  var P = props_(), id = P.getProperty('photoDir'), f = null;
-  if (id) { try { f = DriveApp.getFolderById(id); if (f.isTrashed && f.isTrashed()) f = null; } catch (e) { f = null; } }
-  if (!f) { f = DriveApp.createFolder(PHOTO_DIR); P.setProperty('photoDir', f.getId()); }
-  return f;
-}
-function photoMeta_(f, tz) {
-  var m = {}; try { m = JSON.parse(f.getDescription() || '{}') || {}; } catch (e) {}
-  var name = f.getName(), base = name.replace(/\.[a-z0-9]+$/i, ''), d = m.d || '', x;
-  if (!d && (x = base.match(/(20\d{2})[-_.]?(\d{2})[-_.]?(\d{2})/))) d = x[1] + '-' + x[2] + '-' + x[3];
-  if (!d) d = Utilities.formatDate(f.getDateCreated(), tz, 'yyyy-MM-dd');
-  var cap = m.cap !== undefined ? m.cap : (/^(img|dsc|pxl|photo|image)?[_\- ]?\d/i.test(base) ? '' : base.replace(/[_]+/g, ' '));
-  return { id: f.getId(), d: d, cap: String(cap || '').slice(0, 80), u: m.u || '', sz: f.getSize() };
-}
-function photoList_(known) {
-  if (known && known === pgen_()) return { ok: true, same: true, pgen: known };
-  var c = cache_(), key = 'photos:' + pgen_(), hit = c && c.get(key);
-  if (hit) return JSON.parse(hit);
-  var dir = photoDir_(), it = dir.getFiles(), out = [], tz = 'Asia/Ho_Chi_Minh';
-  while (it.hasNext()) { var f = it.next(); if (/^image\//.test(f.getMimeType())) out.push(photoMeta_(f, tz)); }
-  out.sort(function (a, b) { return a.d < b.d ? 1 : a.d > b.d ? -1 : 0; });
-  var res = { ok: true, photos: out, dir: dir.getId(), pgen: pgen_() };
-  try { if (c) c.put(key, JSON.stringify(res), 600); } catch (e) {}
-  return res;
-}
-function photoUp_(b) {
-  if (!b.b64) return { ok: false, error: 'Không có ảnh' };
-  var d = /^\d{4}-\d{2}-\d{2}$/.test(b.d || '') ? b.d : Utilities.formatDate(new Date(), 'Asia/Ho_Chi_Minh', 'yyyy-MM-dd');
-  var cap = String(b.cap || '').trim().slice(0, 80);
-  var blob = Utilities.newBlob(Utilities.base64Decode(b.b64), b.mime || 'image/jpeg', d + (cap ? ' ' + cap.replace(/[\\/:*?"<>|]/g, '') : '') + '.jpg');
-  var f = photoDir_().createFile(blob);
-  f.setDescription(JSON.stringify({ d: d, cap: cap, u: ME_ }));
-  return { ok: true, photo: photoMeta_(f, 'Asia/Ho_Chi_Minh') };
-}
-function photoEdit_(b) {
-  var f = DriveApp.getFileById(b.id), m = {};
-  try { m = JSON.parse(f.getDescription() || '{}') || {}; } catch (e) {}
-  if (b.d !== undefined && /^\d{4}-\d{2}-\d{2}$/.test(b.d)) m.d = b.d;
-  if (b.cap !== undefined) m.cap = String(b.cap).trim().slice(0, 80);
-  f.setDescription(JSON.stringify(m));
-  return { ok: true, photo: photoMeta_(f, 'Asia/Ho_Chi_Minh') };
-}
-function photoDel_(id) { DriveApp.getFileById(id).setTrashed(true); return { ok: true }; }
-// lấy ảnh cỡ s (px cạnh dài): ảnh nhỏ (app đã thu nhỏ) gửi nguyên; ảnh lớn bỏ thẳng trên Drive → dùng ảnh thu nhỏ của Drive
-function photoGet_(id, s) {
-  var f = DriveApp.getFileById(id), blob = null;
-  if (f.getSize() > 1500000 || s <= 300) {
+  const sn = Math.max(0, sales.getLastRow() - FIRST_ROW + 1);
+  if (sn) {
+    let r = sales.getRange(FIRST_ROW, 1, sn, 15), v = r.getValues(), f = r.getFormulas();
+    let notes = sales.getRange(FIRST_ROW, 1, sn, 7).getNotes();
+    // tab XUẤT HÀNG có ô số lượng lệch với tab TRANG TRẠI -> sửa ngay trong Sheet rồi đọc lại
     try {
-      var r = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + id + '?fields=thumbnailLink', { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
-      var link = (JSON.parse(r.getContentText()) || {}).thumbnailLink;
-      if (link) { var t = UrlFetchApp.fetch(link.replace(/=s\d+$/, '') + '=s' + Math.min(1600, s), { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true }); if (t.getResponseCode() === 200) blob = t.getBlob(); }
-    } catch (e) {}
-    if (!blob && f.getSize() > 1500000) { try { blob = f.getThumbnail(); } catch (e) {} }
+      if (salesLinkPlan_(v, f, notes, farmEggs_(ss, tz), tz, todayVn_()).length) {
+        const lock = LockService.getScriptLock(), had = lock.hasLock();
+        if (had || lock.tryLock(8000)) {
+          try { salesRelink_(ss, sales, tz); } finally { if (!had) lock.releaseLock(); }
+          r = sales.getRange(FIRST_ROW, 1, sn, 15); v = r.getValues(); f = r.getFormulas(); notes = sales.getRange(FIRST_ROW, 1, sn, 7).getNotes();
+        }
+      }
+    } catch (e) { /* không sửa được thì vẫn trả số liệu, app tự lấy số trứng từ tab TRANG TRẠI */ }
+    const lab = sales.getRange(FIRST_ROW, 12, sn, 1).getDisplayValues();
+    const dateOfRow = {};
+    v.forEach(function (x, i) { const k = dateKeyAny_(x[0], tz); if (k) dateOfRow[FIRST_ROW + i] = k; });
+    // Bảng thống kê theo đợt ở bên phải tab (K: STT, L: ngày, M: số quả, N: thành tiền) — chỉ đọc
+    v.forEach(function (x, i) {
+      const label = String(lab[i][0] || '').trim();
+      if (!label && (x[12] === '' || x[12] === null)) return;
+      const m = String(f[i][12] || '').match(/sum\(\s*B(\d+)\s*:\s*B(\d+)\s*\)/i);
+      out.periods.push({ row: FIRST_ROW + i, stt: x[10] === '' ? '' : String(x[10]), label: label, qty: money_(x[12]), amount: money_(x[13]), name: String(x[14] || '').trim(),
+        from: m ? (dateOfRow[+m[1]] || '') : '', to: m ? (dateOfRow[+m[2]] || '') : '', open: /-\s*$/.test(label) });
+    });
+    const pt = sales.getRange(2, 13, 1, 2).getValues()[0];
+    if (pt[0] !== '' || pt[1] !== '') out.periodTotal = { qty: money_(pt[0]), amount: money_(pt[1]) };
+    const eggs = farmEggs_(ss, tz);
+    v.forEach(function (x, i) {
+      const key = dateKeyAny_(x[0], tz);
+      if (!key) return;
+      // ô số lượng trống (chưa có số, hoặc công thức không ra kết quả) thì lấy số trứng của ngày đó từ tab TRANG TRẠI
+      const fe = eggs[key] || { white: 0, red: 0 };
+      const qty = (x[1] === '' || Number(x[1]) === 0) && fe.white > 0 ? fe.white : money_(x[1]), red = (x[5] === '' || Number(x[5]) === 0) && fe.red > 0 ? fe.red : money_(x[5]);
+      out.sales.push({
+        row: FIRST_ROW + i, date: key, qty: qty, price: money_(x[2]), broken: money_(x[4]), red: red, redPrice: money_(x[6]),
+        qtyLinked: !!f[i][1] || notes[i][1] === AUTO_NOTE, redLinked: !!f[i][5] || notes[i][5] === AUTO_NOTE
+      });
+    });
   }
-  if (!blob) blob = f.getBlob();
-  return { ok: true, id: id, mime: blob.getContentType() || 'image/jpeg', b64: Utilities.base64Encode(blob.getBytes()) };
+
+  const fn = Math.max(0, fin.getLastRow() - FIRST_ROW + 1);
+  if (fn) {
+    const r = fin.getRange(FIRST_ROW, 1, fn, 12), v = r.getValues(), d = r.getDisplayValues();
+    v.forEach(function (x, i) {
+      const row = FIRST_ROW + i;
+      if (x[2] !== '' && x[2] !== null && isFinite(Number(x[2])) && (String(x[1]).trim() || Number(x[2]))) {
+        out.chi.push({ row: row, date: dateKeyAny_(x[0], tz) || '', dateText: String(d[i][0] || ''), text: String(x[1] || ''), amount: money_(x[2]), cat: String(x[3] || '').trim() });
+      }
+      if (x[7] !== '' && x[7] !== null && isFinite(Number(x[7])) && (String(x[6]).trim() || Number(x[7]))) {
+        out.thu.push({ row: row, date: dateKeyAny_(x[5], tz) || '', dateText: String(d[i][5] || ''), text: String(x[6] || ''), amount: money_(x[7]) });
+      }
+    });
+    // Bảng góp vốn (I..L, hàng 3..): chỉ đọc kết quả công thức
+    for (let i = 0; i < Math.min(v.length, 12); i++) {
+      const name = String(v[i][8] || '').trim();
+      if (!name || /^total$/i.test(name)) continue;
+      if (v[i][9] === '' || !isFinite(Number(v[i][9]))) continue;
+      out.holders.push({ name: name, total: money_(v[i][9]), pct: Math.round(Number(v[i][10]) * 100) / 100, share: money_(v[i][11]) });
+    }
+    const top = fin.getRange(1, 1, 1, 10).getValues()[0];
+    out.sheetTotals = { chi: money_(top[2]), thu: money_(top[7]), left: money_(top[9]) };
+  }
+  return out;
 }
 
-/* ---------- Sheet ---------- */
-function sheet_() {
-  var ss = SpreadsheetApp.getActive();
-  var sh = ss.getSheetByName(SHEET);
-  if (!sh) {
-    sh = ss.insertSheet(SHEET);
-    sh.getRange(1, 1, 1, NCOL).setValues([HEAD]).setFontWeight('bold').setBackground('#e6f2ec');
-    sh.setFrozenRows(1);
-    sh.getRange('B:B').setNumberFormat('dd/mm/yyyy');
-    sh.getRange('E:E').setNumberFormat('#,##0');
-    sh.setColumnWidth(1, 90); sh.setColumnWidth(6, 260); sh.setColumnWidth(8, 300);
-  }
-  if (props_().getProperty('cols') !== String(NCOL)) { // sổ cũ: thêm tiêu đề các cột mới (K nguồn tiền, L người ghi)
-    var hd = sh.getRange(1, 1, 1, NCOL).getValues()[0];
-    for (var i = 10; i < NCOL; i++) if (!hd[i]) sh.getRange(1, i + 1).setValue(HEAD[i]).setFontWeight('bold').setBackground('#e6f2ec');
-    props_().setProperty('cols', String(NCOL));
+// ===== Tab XÉT NGHIỆM (kết quả xét nghiệm kháng thể HI: AI, ND...) =====
+// Tự tạo tab khi có kết quả đầu tiên. Mỗi dòng một kết quả; có thể xem/sửa thẳng trong Sheet.
+const SHEET_LAB = 'XÉT NGHIỆM';
+const LAB_FOLDER = 'Trại gà - Phiếu xét nghiệm';   // thư mục Google Drive chứa tệp PDF/ảnh gốc
+const LAB_HEAD = ['Mã', 'Ngày lấy mẫu', 'Ngày trả KQ', 'Loại XN', 'Mã mẫu lab', 'Nơi gửi', 'Nhà/đàn', 'Tuổi (tuần)', 'Vaccine', 'Ngày chủng cuối', 'Ngày sau chủng', 'Số mẫu', 'GMT', 'CV %', '% đạt', 'Phân bố hiệu giá', 'Ghi chú', 'Người nhập', 'Tệp gốc (Drive)'];
+function labSheet_(ss, create) {
+  let sh = ss.getSheetByName(SHEET_LAB);
+  if (!sh && create) {
+    sh = ss.insertSheet(SHEET_LAB);
+    sh.getRange(1, 1, 1, LAB_HEAD.length).setValues([LAB_HEAD]);
+    try { sh.setFrozenRows(1); sh.getRange(1, 1, 1, LAB_HEAD.length).setFontWeight('bold'); } catch (e) { /* bỏ qua */ }
   }
   return sh;
 }
-
-function tz_() {
-  try { return SpreadsheetApp.getActive().getSpreadsheetTimeZone() || 'Asia/Ho_Chi_Minh'; } catch (e) { return 'Asia/Ho_Chi_Minh'; }
-}
-
-function isoOf_(v, tz) {
-  if (v instanceof Date && !isNaN(v)) return Utilities.formatDate(v, tz, 'yyyy-MM-dd');
-  var s = String(v || '').trim(), m;
-  if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/))) return m[1] + '-' + pad_(m[2]) + '-' + pad_(m[3]);
-  if ((m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})$/))) s = s + '/' + Utilities.formatDate(new Date(), 'Asia/Ho_Chi_Minh', 'yyyy'); // thiếu năm → năm nay (lùi năm nếu ra tương lai)
-  if ((m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2,4})/))) {
-    var y = m[3].length === 2 ? '20' + m[3] : m[3];
-    return y + '-' + pad_(m[2]) + '-' + pad_(m[1]);
+function labList_(ss, who, fresh) {
+  const gen = cacheGen_(), hit = fresh ? null : cacheGet_('labList', gen);
+  if (hit) { hit.role = who.role; hit.today = todayVn_(); return out_(hit); }
+  const sh = labSheet_(ss, false), tz = ss.getSpreadsheetTimeZone(), labs = [];
+  const n = sh ? Math.max(0, sh.getLastRow() - 1) : 0;
+  if (n) {
+    sh.getRange(2, 1, n, LAB_HEAD.length).getValues().forEach(function (x, i) {
+      if (!String(x[0] || '').trim() || !dateKeyAny_(x[1], tz)) return;
+      let dist = {}; try { const d = JSON.parse(String(x[15] || '{}')); if (d && typeof d === 'object') dist = d; } catch (e) { dist = {}; }
+      const f = function (v) { const z = Number(v); return v === '' || v === null || !isFinite(z) ? null : z; };
+      labs.push({ row: 2 + i, id: String(x[0]), sampleDate: dateKeyAny_(x[1], tz) || '', reportDate: dateKeyAny_(x[2], tz) || '', type: String(x[3] || ''), labCode: String(x[4] || ''), farm: String(x[5] || ''), house: String(x[6] || ''),
+        age: f(x[7]) || 0, vaccine: String(x[8] || ''), lastVac: dateKeyAny_(x[9], tz) || '', dpv: f(x[10]) || 0, n: f(x[11]) || 0, gmt: f(x[12]), cv: f(x[13]), pctOk: f(x[14]), dist: dist, note: String(x[16] || ''), by: String(x[17] || ''), file: String(x[18] || '') ? 1 : 0 });
+    });
   }
-  return '';
+  const res = { ok: true, labs: labs, role: who.role, today: todayVn_() };
+  cachePut_('labList', gen, res);
+  return out_(res);
 }
-
-function pad_(n) { n = String(n); return n.length < 2 ? '0' + n : n; }
-
-function dateOf_(iso) {
-  var m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (!m) return '';
-  // 12:00 giờ VN – không lệch ngày dù múi giờ dự án khác nhau
-  return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], 5, 0, 0));
-}
-
-// số tiền: "1.250.000đ", "1,250,000", "235k", "1,5 triệu", "235.000,00" → số nguyên
-function numOf_(v) {
-  if (typeof v === 'number') return Math.round(v);
-  var t = String(v || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/\s+/g, ''), m = t.match(/^-?([\d.,]+)(k|nghin|ngan|tr|trieu|m)?/);
-  if (!m) return 0;
-  var d = m[1], mul = !m[2] ? 1 : /^(k|nghin|ngan)$/.test(m[2]) ? 1e3 : 1e6;
-  if (mul > 1 && /^\d+[.,]\d{1,3}$/.test(d) && !(mul === 1e3 && /[.,]\d{3}$/.test(d))) return Math.round(parseFloat(d.replace(',', '.')) * mul);
-  d = d.replace(/[.,]\d{1,2}$/, '').replace(/[^\d]/g, ''); // bỏ phần lẻ ",00"
-  return d ? Math.round(+d * mul) : 0;
-}
-
-function newId_() { return Utilities.getUuid().replace(/-/g, '').slice(0, 10); }
-
-function rowOut_(r, tz) {
-  var nv = novOf_(r[2]);
-  var o = {
-    id: String(r[0]),
-    d: isoOf_(r[1], tz),
-    t: nv ? 'no' : /chuy|rut|nop/i.test(normVN_(r[2])) ? 'ck' : /thu/i.test(String(r[2])) ? 'thu' : 'chi', // ck = chuyển giữa tiền mặt và ngân hàng
-    c: String(r[3] || ''),
-    a: Math.abs(numOf_(r[4])),
-    n: String(r[5] || ''),
-    p: String(r[6] || ''),
-    x: String(r[7] || ''),
-    s: /bill|ảnh/i.test(String(r[8])) ? 'bill' : 'tay',
-    at: r[9] instanceof Date ? Utilities.formatDate(r[9], tz, 'dd/MM/yyyy HH:mm') : String(r[9] || ''),
-    w: walOf_(r[10]),
-    u: /^v/i.test(normVN_(r[11])) ? 'v' : 'c',  // để trống = chồng (chủ sổ)
-    j: String(r[12] || '').trim(), jr: r[12] && !nv ? jrOf_(r[13]) : ''
-  };
-  if (nv) o.v = nv;
-  return o;
-}
-
-// nguồn tiền: 'tm' tiền mặt, 'nh' ngân hàng (gồm thẻ, chuyển khoản, ví điện tử), '' chưa ghi
-function walOf_(v) { var s = normVN_(v); return /tien mat|\bcash\b|^tm$/.test(s) ? 'tm' : /ngan hang|bank|\bthe\b|chuyen khoan|^nh$|^ck$/.test(s) ? 'nh' : ''; }
-function rowIn_(o) {
-  var src = o.s === 'bill' ? 'Ảnh bill' : 'Nhập tay';
-  return [
-    String(o.id || newId_()),
-    dateOf_(o.d),
-    o.t === 'no' ? (NOV[o.v] || 'Vay') : o.t === 'ck' ? 'Chuyển' : o.t === 'thu' ? 'Thu' : 'Chi',
-    String(o.c || '').slice(0, 60),
-    Math.abs(numOf_(o.a)),
-    String(o.n || '').slice(0, 300),
-    String(o.p || '').slice(0, 120),
-    String(o.x || '').slice(0, 3000),
-    src,
-    Utilities.formatDate(new Date(), tz_(), 'dd/MM/yyyy HH:mm'),
-    o.w === 'tm' ? 'Tiền mặt' : o.w === 'nh' ? 'Ngân hàng' : '',
-    (o.u || ME_) === 'v' ? 'Vợ' : 'Chồng',
-    String(o.j || '').trim().slice(0, 60), o.j && o.t !== 'no' ? (JROLE[o.jr] || '') : ''
-  ];
-}
-
-function list_(gen) {
-  if (gen && gen === gen_()) return { ok: true, same: true, gen: gen, pgen: pgen_(), ver: VER };
-  var sh = sheet_(), tz = tz_();
-  var n = sh.getLastRow() - 1, rows = [];
-  if (n > 0) {
-    var vals = sh.getRange(2, 1, n, NCOL).getValues();
-    var fix = [];
-    for (var i = 0; i < vals.length; i++) {
-      var r = vals[i];
-      if (r[1] === '' && r[4] === '') continue;
-      if (!r[0]) { r[0] = newId_(); fix.push([i + 2, r[0]]); }
-      rows.push(rowOut_(r, tz));
+function labWrite_(ss, who, action, body) {
+  if (action === 'labDel') {
+    const sh = labSheet_(ss, false), id = String(body.id || ''), n = sh ? Math.max(0, sh.getLastRow() - 1) : 0;
+    if (!id || !n) return reject_('không thấy kết quả cần xóa.');
+    const ids = sh.getRange(2, 1, n, 1).getValues();
+    for (let i = 0; i < n; i++) if (String(ids[i][0]) === id) { sh.getRange(2 + i, 1, 1, LAB_HEAD.length).clearContent(); return out_({ ok: true, row: 2 + i }); }
+    return reject_('không thấy kết quả cần xóa (có thể đã xóa).');
+  }
+  const items = (Array.isArray(body.items) ? body.items : (body.lab ? [body.lab] : [])).slice(0, 20);
+  if (!items.length) return reject_('chưa có kết quả nào để lưu.');
+  const tz = ss.getSpreadsheetTimeZone(), clean = [];
+  for (let k = 0; k < items.length; k++) {
+    const it = items[k] || {}, tag = items.length > 1 ? ' (kết quả ' + (k + 1) + ')' : '';
+    const sd = String(it.sampleDate || ''), rd = String(it.reportDate || ''), lv = String(it.lastVac || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(sd)) return reject_('ngày lấy mẫu không hợp lệ' + tag + '.');
+    if ((rd && !/^\d{4}-\d{2}-\d{2}$/.test(rd)) || (lv && !/^\d{4}-\d{2}-\d{2}$/.test(lv))) return reject_('ngày không hợp lệ' + tag + '.');
+    const type = cleanText_(it.type, 16).toUpperCase();
+    if (!type) return reject_('chưa chọn loại xét nghiệm' + tag + '.');
+    const dist = {}, dk = Object.keys(it.dist && typeof it.dist === 'object' ? it.dist : {});
+    for (let j = 0; j < dk.length; j++) { const t = Number(dk[j]), c = Number(it.dist[dk[j]]); if (isFinite(t) && t >= 0 && t <= 20 && isFinite(c) && c > 0 && c <= 1000) dist[Math.round(t)] = Math.round(c); }
+    const num = function (v, max) { if (v === '' || v === null || v === undefined) return ''; const z = Number(v); return isFinite(z) && z >= 0 && z <= max ? Math.round(z * 100) / 100 : ''; };
+    const gmt = num(it.gmt, 20);
+    if (gmt === '' && !Object.keys(dist).length) return reject_('cần có GMT hoặc phân bố hiệu giá' + tag + '.');
+    clean.push({ sd: sd, rd: rd, lv: lv, type: type, code: cleanText_(it.labCode, 40), farm: cleanText_(it.farm, 120), house: cleanText_(it.house, 60), age: num(it.age, 200), vaccine: cleanText_(it.vaccine, 80),
+      dpv: num(it.dpv, 2000), n: num(it.n, 1000), gmt: gmt, cv: num(it.cv, 200), pctOk: num(it.pctOk, 100), dist: JSON.stringify(dist), note: cleanText_(it.note, 200), fk: it.fileK === undefined || it.fileK === null ? '' : String(it.fileK) });
+  }
+  const fileIds = {}; let fileErr = '';
+  (Array.isArray(body.files) ? body.files : []).slice(0, 10).forEach(function (f) {   // lưu tệp gốc (PDF/ảnh) vào Google Drive để xem lại
+    if (fileErr || !f || !f.b64 || String(f.b64).length > 14e6) return;
+    try { fileIds[String(f.k)] = labFolder_().createFile(Utilities.newBlob(Utilities.base64Decode(String(f.b64)), cleanText_(f.mime, 80) || 'application/octet-stream', cleanText_(f.name, 120) || 'phieu-xet-nghiem')).getId(); }
+    catch (e) { fileErr = 'Chưa lưu được tệp gốc vào Google Drive (' + (e && e.message || e) + '). Trong Apps Script hãy chạy hàm capQuyenDrive một lần để cấp quyền.'; }
+  });
+  const sh = labSheet_(ss, true), n = Math.max(0, sh.getLastRow() - 1), all = n ? sh.getRange(2, 1, n, LAB_HEAD.length).getValues() : [];
+  if (Object.keys(fileIds).length) try { if (!String(sh.getRange(1, LAB_HEAD.length).getValue() || '')) sh.getRange(1, LAB_HEAD.length).setValue(LAB_HEAD[LAB_HEAD.length - 1]); } catch (e) { /* bỏ qua */ }
+  let last = 1; all.forEach(function (x, i) { if (String(x[0] || '').trim()) last = 2 + i; });
+  const saved = [];
+  clean.forEach(function (c) {
+    let row = 0, id = '';
+    if (c.code) for (let i = 0; i < all.length; i++) {   // cùng mã mẫu + loại + nhà: ghi đè, không nhân đôi
+      const x = all[i];
+      if (String(x[0] || '').trim() && String(x[4]) === c.code && String(x[3]).toUpperCase() === c.type && String(x[6]).toLowerCase().replace(/\s+/g, '') === c.house.toLowerCase().replace(/\s+/g, '')) { row = 2 + i; id = String(x[0]); break; }
     }
-    // dòng gõ tay trong Sheet chưa có ID → gán ID để sửa được trong app
-    fix.forEach(function (f) { sh.getRange(f[0], 1).setValue(f[1]); });
-    if (fix.length) bump_();
-  }
-  return {
-    ok: true, gen: gen_(), rows: rows, me: ME_, users: users_(), cats: cats_(), budget: budget_(), bal: bal_(), projects: projects_(), pgen: pgen_(), events: events_(), calOn: props_().getProperty('calOn') === '1', ver: VER,
-    hasKey: !!props_().getProperty('gemKey'),
-    model: props_().getProperty('gemModel') || ''
-  };
-}
-
-function idRows_(sh) {
-  var n = sh.getLastRow() - 1, map = {};
-  if (n <= 0) return map;
-  var ids = sh.getRange(2, 1, n, 1).getValues();
-  for (var i = 0; i < ids.length; i++) if (ids[i][0]) map[String(ids[i][0])] = i + 2;
-  return map;
-}
-
-function add_(rows) {
-  if (!rows.length) return { ok: true, ids: [] };
-  var sh = sheet_(), have = idRows_(sh), out = [], ids = [];
-  rows.forEach(function (o) {
-    if (o.id && have[o.id]) { ids.push(o.id); return; } // gửi lại lần 2 → bỏ qua
-    var r = rowIn_(o);
-    if (!r[1] || !r[4]) return;
-    out.push(r); ids.push(r[0]);
+    const updated = !!row;
+    if (!row) { row = ++last; id = Utilities.formatDate(new Date(), TZ_VN, 'yyMMddHHmmss') + row; }
+    sh.getRange(row, 1, 1, LAB_HEAD.length).setValues([[id, dateCell_(c.sd, ss), c.rd ? dateCell_(c.rd, ss) : '', c.type, c.code, c.farm, c.house, c.age, c.vaccine, c.lv ? dateCell_(c.lv, ss) : '', c.dpv, c.n, c.gmt, c.cv, c.pctOk, c.dist, c.note, who.name, (c.fk !== '' && fileIds[c.fk]) || (updated ? String(all[row - 2][18] || '') : '')]]);
+    try { sh.getRange(row, 2, 1, 2).setNumberFormat('dd/MM/yyyy'); sh.getRange(row, 10).setNumberFormat('dd/MM/yyyy'); } catch (e) { /* bỏ qua */ }
+    saved.push({ id: id, row: row, updated: updated });
+    all[row - 2] = [id, '', '', c.type, c.code, '', c.house];
   });
-  if (out.length) {
-    var start = sh.getLastRow() + 1;
-    sh.getRange(start, 1, out.length, NCOL).setValues(out);
+  return out_({ ok: true, saved: saved, fileErr: fileErr });
+}
+function labFolder_() {
+  const it = DriveApp.getFoldersByName(LAB_FOLDER);
+  return it.hasNext() ? it.next() : DriveApp.createFolder(LAB_FOLDER);
+}
+function labFile_(ss, body) {   // trả tệp gốc của một kết quả (chỉ tệp đã gắn với kết quả trong tab XÉT NGHIỆM)
+  const sh = labSheet_(ss, false), id = String(body.id || ''), n = sh ? Math.max(0, sh.getLastRow() - 1) : 0;
+  if (!id || !n) return reject_('không thấy kết quả.');
+  const vals = sh.getRange(2, 1, n, LAB_HEAD.length).getValues();
+  for (let i = 0; i < n; i++) if (String(vals[i][0]) === id) {
+    const fid = String(vals[i][18] || '');
+    if (!fid) return reject_('kết quả này chưa có tệp gốc.');
+    try { const f = DriveApp.getFileById(fid), b = f.getBlob(); return out_({ ok: true, name: f.getName(), mime: b.getContentType(), b64: Utilities.base64Encode(b.getBytes()) }); }
+    catch (e) { return reject_('không mở được tệp gốc trên Google Drive (' + (e && e.message || e) + ').'); }
   }
-  return { ok: true, ids: ids };
+  return reject_('không thấy kết quả (có thể đã xóa).');
+}
+// Chạy hàm này MỘT LẦN trong trình soạn Apps Script (chọn capQuyenDrive → Chạy) để cấp quyền lưu tệp xét nghiệm vào Google Drive.
+function capQuyenDrive() { labFolder_(); }
+
+// ===== Cài đặt khấu hao của tab Tài chính (dùng chung mọi máy, lưu trong Script Properties) =====
+// { cats: { "<tên mục chi>": số tháng (0 = chi phí vận hành) }, salv: { "<nhóm>": giá trị thu hồi cuối kỳ (đ) }, texts: [ { key: "<chữ trong nội dung>", months: số tháng } ] }
+function tcCfgRead_() {
+  try { const v = PropertiesService.getScriptProperties().getProperty('tcCfg'); return v ? JSON.parse(v) : null; } catch (e) { return null; }
+}
+function tcCfgClean_(c) {
+  const out = { rearCap: !!(c && c.rearCap === true), cats: {}, salv: {}, salvF: {}, texts: [] }, num = function (v) { const n = Math.round(Number(v)); return isFinite(n) && n >= 0 && n <= 600 ? n : null; };
+  if (c && c.cats && typeof c.cats === 'object') Object.keys(c.cats).slice(0, 200).forEach(function (k) { const n = num(c.cats[k]); if (n !== null && String(k).trim()) out.cats[String(k).trim().slice(0, 120)] = n; });
+  if (c && c.salv && typeof c.salv === 'object') Object.keys(c.salv).slice(0, 200).forEach(function (k) { const n = Math.round(Number(c.salv[k])); if (isFinite(n) && n > 0 && n < 1e13 && String(k).trim()) out.salv[String(k).trim().slice(0, 140)] = n; });
+  if (c && c.salvF && typeof c.salvF === 'object') Object.keys(c.salvF).slice(0, 50).forEach(function (k) { const f = c.salvF[k] || {}, p = Number(f.p), w = Number(f.w), n = Math.round(Number(f.n) || 0); if (String(k).trim() && p > 0 && p < 1e8 && w > 0 && w < 1000) out.salvF[String(k).trim().slice(0, 140)] = { p: p, w: w, n: n > 0 && n < 1e8 ? n : 0 }; });   // công thức thu hồi: đơn giá/kg × kg/con × số gà (0 = tự lấy gà còn lại)
+  if (c && Array.isArray(c.texts)) c.texts.slice(0, 50).forEach(function (t) { const k = String(t && t.key || '').trim().slice(0, 80), n = num(t && t.months); if (k && n !== null) out.texts.push({ key: k, months: n }); });
+  return out;
 }
 
-function update_(o) {
-  var sh = sheet_(), r = idRows_(sh)[o.id];
-  if (!r) return { ok: false, error: 'Không tìm thấy khoản này (có thể đã bị xoá trong Sheet)' };
-  var v = rowIn_(o);
-  if (!v[1] || !v[4]) return { ok: false, error: 'Thiếu ngày hoặc số tiền' };
-  var old = sh.getRange(r, 1, 1, NCOL).getValues()[0];
-  v[8] = old[8] || v[8]; // giữ nguồn ban đầu
-  if (old[11]) v[11] = old[11]; // giữ người ghi
-  sh.getRange(r, 1, 1, NCOL).setValues([v]);
-  return { ok: true };
-}
+function finWrite_(ss, who, action, body) {
+  if (who.role !== 'admin') return out_({ ok: false, error: 'Chỉ quản trị viên mới được sửa hai trang Xuất hàng và Thu chi' });
 
-function del_(ids) {
-  var sh = sheet_(), map = idRows_(sh), rs = [];
-  ids.forEach(function (id) { if (map[id]) rs.push(map[id]); });
-  rs.sort(function (a, b) { return b - a; }).forEach(function (r) { sh.deleteRow(r); });
-  return { ok: true, n: rs.length };
-}
+  if (action === 'tcCfgSet') {
+    const cfg = tcCfgClean_(body.cfg);
+    PropertiesService.getScriptProperties().setProperty('tcCfg', JSON.stringify(cfg));
+    return out_({ ok: true, tcCfg: cfg });
+  }
 
-/* ---------- Thương hiệu → mục (sổ tay chung với app; sửa trong brands.py) ---------- */
-/*BRANDS*/var BRANDS = [["xe", "Grab / Xanh SM (MoMo)", "tai momo ho chi minh|momo ho chi minh|online mobile services?|\\bm ?service\\b"], ["an", "GrabFood", "grab ?food"], ["an", "ShopeeFood", "shopee ?food|now vn|foody"], ["an", "GoFood", "go ?food"], ["an", "Baemin", "baemin"], ["an", "beFood", "\\bbe ?food"], ["cafe", "Starbucks", "starbucks?"], ["cafe", "Highlands Coffee", "highlands?"], ["cafe", "Phúc Long", "phuc ?long"], ["cafe", "Phê La", "\\bphe ?la\\b"], ["cafe", "Gong Cha", "gong ?cha"], ["cafe", "The Coffee House", "the ?coffee ?house|\\btch\\b"], ["cafe", "Trung Nguyên", "trung ?nguyen"], ["cafe", "Cộng Cà Phê", "\\bcong ca ?phe|\\bcong cafe"], ["cafe", "Katinat", "katinat"], ["cafe", "Cheese Coffee", "cheese ?coffee"], ["cafe", "Aha Cafe", "\\baha ?caf"], ["cafe", "Passio", "passio"], ["cafe", "Tocotoco", "toco ?toco"], ["cafe", "Koi Thé", "\\bkoi ?the\\b"], ["cafe", "Mixue", "mixue"], ["cafe", "Ding Tea", "ding ?tea"], ["cafe", "Bobapop", "boba ?pop"], ["cafe", "Royaltea", "royal ?tea"], ["cafe", "Tiger Sugar", "tiger ?sugar"], ["cafe", "Feeling Tea", "feeling ?tea"], ["cafe", "Laha", "\\blaha\\b"], ["cafe", "Napoli Coffee", "napoli"], ["cafe", "Café Amazon", "caf\\w* ?amazon"], ["cafe", "% Arabica", "arabica"], ["cafe", "Runam", "\\brunam"], ["cafe", "Milano Coffee", "milano ?coff"], ["cafe", "Urban Station", "urban ?station"], ["cafe", "Bamos Coffee", "bamos"], ["cafe", "Long Coffee", "\\blong ?coffee"], ["cafe", "Ông Bầu", "\\bong ?bau\\b"], ["cafe", "Phindeli", "phindeli"], ["cafe", "Chagee", "chagee"], ["cafe", "Hey Tea", "hey ?tea"], ["cafe", "Sharetea", "share ?tea"], ["cafe", "Cà phê Muối", "ca ?phe muoi"], ["cafe", "The Alley", "the ?alley"], ["cafe", "Bluebottle", "blue ?bottle"], ["cafe", "Tim Hortons", "tim ?hortons"], ["cafe", "Luckin Coffee", "luckin"], ["an", "Pizza 4P's", "pizza ?4 ?p|\\b4p ?s\\b"], ["an", "Gogi House", "gogi"], ["an", "King BBQ", "king ?bbq"], ["an", "Meat Plus", "meat ?plus"], ["an", "Kichi Kichi", "kichi"], ["an", "Manwah", "manwah"], ["an", "Hotpot Story", "hot ?pot ?story"], ["an", "Sumo BBQ", "sumo"], ["an", "Pizza Hut", "pizza ?hut"], ["an", "Domino's", "domino"], ["an", "The Pizza Company", "pizza ?company"], ["an", "KFC", "\\bkfc\\b"], ["an", "McDonald's", "mc ?donald|\\bmcd\\b"], ["an", "Lotteria", "lotteria"], ["an", "Jollibee", "jollibee"], ["an", "Burger King", "burger ?king"], ["an", "Texas Chicken", "texas ?chicken"], ["an", "Popeyes", "popeyes"], ["an", "Phở 24", "\\bpho ?24"], ["an", "Phở Thìn", "pho ?thin"], ["an", "Haidilao", "haidilao|hai di lao"], ["an", "Ashima", "ashima"], ["an", "iSushi", "\\bi ?sushi"], ["an", "Sushi Hokkaido", "hokkaido"], ["an", "Tokyo Deli", "tokyo ?deli"], ["an", "Marukame Udon", "marukame"], ["an", "Yoshinoya", "yoshinoya"], ["an", "San Fu Lou", "san ?fu ?lou"], ["an", "Dookki", "dookki"], ["an", "Paris Baguette", "paris ?baguette"], ["an", "Tous les Jours", "tous ?les ?jours"], ["an", "ABC Bakery", "abc ?bakery"], ["an", "Wrap & Roll", "wrap ?roll"], ["an", "Lẩu Phan", "lau ?phan"], ["an", "Thái Express", "thai ?express"], ["an", "Vuvuzela", "vuvuzela"], ["an", "Al Fresco", "al ?fresco"], ["an", "Seoul Garden", "seoul ?garden"], ["an", "GoGi Steak", "gogi ?steak"], ["an", "Cơm Tấm Phúc Lộc Thọ", "phuc ?loc ?tho"], ["an", "Bánh mì Huỳnh Hoa", "huynh ?hoa"], ["an", "Phở Hòa", "pho ?hoa\\b"], ["an", "Bún chả Hương Liên", "huong ?lien"], ["an", "Chang Kang Kung", "chang ?kang"], ["an", "Ka Ka Hotpot", "\\bkaka|ka ka"], ["an", "Golden Gate", "golden ?gate"], ["an", "Món Huế", "mon ?hue"], ["an", "Ngon Villa", "ngon ?villa|quan ?an ?ngon"], ["an", "Subway", "\\bsubway\\b"], ["an", "Gà Rán Otoké", "otoke"], ["an", "Nhà hàng", "\\bnha hang\\b|\\brestaurant\\b|\\bbuffet\\b|\\bbbq\\b|\\bquan an\\b"], ["cho", "WinMart", "win ?mart|vinmart"], ["cho", "Co.opmart", "co ?op ?mart|coopmart|co ?op ?food|coop ?xtra"], ["cho", "Bách Hóa Xanh", "bach ?hoa ?xanh|\\bbhx\\b"], ["cho", "GO!", "\\bbig ?c\\b|\\bgo ?mall|\\bgo !|tops ?market"], ["cho", "Lotte Mart", "lotte ?mart"], ["cho", "AEON", "\\baeon\\b"], ["cho", "Emart", "\\be ?mart\\b"], ["cho", "MM Mega Market", "mega ?market"], ["cho", "Circle K", "circle ?k"], ["cho", "FamilyMart", "family ?mart"], ["cho", "GS25", "\\bgs ?25"], ["cho", "7-Eleven", "7 ?eleven"], ["cho", "Ministop", "ministop"], ["cho", "Kingfoodmart", "king ?food"], ["cho", "Satra", "satra"], ["cho", "Hapro", "hapro"], ["cho", "Farmers Market", "farmers ?market"], ["cho", "Chợ", "^cho\\b|\\bcho dan\\b"], ["xe", "Petrolimex", "petrolimex|\\bplx\\b"], ["xe", "PV Oil", "pv ?oil"], ["xe", "Grab", "\\bgrab\\b"], ["xe", "Xanh SM", "xanh ?sm|\\bgsm\\b"], ["xe", "Be", "\\bbe ?(bike|car|group)\\b"], ["xe", "Gojek", "gojek"], ["xe", "Mai Linh", "mai ?linh"], ["xe", "Vinasun", "vinasun"], ["xe", "Vietjet Air", "vietjet"], ["xe", "Vietnam Airlines", "vietnam ?airlines"], ["xe", "Bamboo Airways", "bamboo ?air"], ["xe", "VETC", "\\bvetc\\b"], ["xe", "ePass", "\\bepass\\b"], ["xe", "Vinfast", "vinfast"], ["xe", "Gửi xe", "gui ?xe|parking|bai do xe"], ["dien", "EVN", "\\bevn\\b|dien ?luc"], ["dien", "Nước sạch", "cap ?nuoc|nuoc ?sach|kinh ?doanh ?nuoc"], ["dien", "Viettel", "viettel"], ["dien", "VNPT", "\\bvnpt\\b|vinaphone"], ["dien", "FPT Telecom", "fpt ?telecom"], ["dien", "MobiFone", "mobifone"], ["dien", "K+", "\\bk\\+|kplus"], ["dien", "VTVcab", "vtv ?cab"], ["kham", "Long Châu", "long ?chau"], ["kham", "Pharmacity", "pharmacity"], ["kham", "An Khang", "nha ?thuoc ?an ?khang|an ?khang ?pharma"], ["kham", "Medicare", "medicare"], ["kham", "Vinmec", "vinmec"], ["kham", "Bệnh viện", "benh ?vien|phong ?kham|nha ?khoa|nha ?thuoc|hospital|clinic"], ["shop", "Uniqlo", "uniqlo"], ["shop", "Zara", "\\bzara\\b"], ["shop", "H&M", "\\bh m\\b"], ["shop", "Shopee", "shopee"], ["shop", "Lazada", "lazada"], ["shop", "Tiki", "\\btiki\\b"], ["shop", "TikTok Shop", "tiktok"], ["shop", "Canifa", "canifa"], ["shop", "Routine", "routine"], ["shop", "Coolmate", "coolmate"], ["shop", "IVY moda", "ivy ?moda"], ["shop", "Nike", "\\bnike\\b"], ["shop", "Adidas", "adidas"], ["shop", "Owen", "\\bowen\\b"], ["shop", "Aristino", "aristino"], ["shop", "Juno", "\\bjuno\\b"], ["shop", "Biti's", "\\bbiti"], ["shop", "Hasaki", "hasaki"], ["shop", "Guardian", "guardian"], ["nha", "Điện Máy Xanh", "dien ?may ?xanh"], ["nha", "Thế Giới Di Động", "the ?gioi ?di ?dong|\\btgdd\\b"], ["nha", "IKEA", "\\bikea\\b"], ["nha", "MR DIY", "mr ?diy"], ["nha", "Miniso", "miniso"], ["nha", "Daiso", "daiso"], ["nha", "Nguyễn Kim", "nguyen ?kim"], ["nha", "FPT Shop", "fpt ?shop"], ["nha", "CellphoneS", "cellphone ?s"], ["nha", "Hoà Phát", "hoa ?phat"], ["vui", "CGV", "\\bcgv\\b"], ["vui", "Lotte Cinema", "lotte ?cinema"], ["vui", "Galaxy Cinema", "galaxy ?cine"], ["vui", "BHD Star", "\\bbhd\\b"], ["vui", "Beta Cinemas", "beta ?cine"], ["vui", "Netflix", "netflix"], ["vui", "Spotify", "spotify"], ["vui", "YouTube", "youtube"], ["vui", "VinWonders", "vinwonders|vinpearl"], ["vui", "Sun World", "sun ?world"], ["vui", "Agoda", "agoda"], ["vui", "Booking.com", "booking ?com"], ["vui", "Traveloka", "traveloka"], ["vui", "Airbnb", "airbnb"], ["vui", "Klook", "klook"], ["hoc", "Fahasa", "fahasa"], ["hoc", "Kids Plaza", "kids ?plaza"], ["hoc", "Con Cưng", "con ?cung"], ["hoc", "Bibo Mart", "bibo ?mart"], ["hoc", "Học phí", "hoc ?phi|truong ?(mam non|tieu hoc|thcs|thpt)"]];/*END BRANDS*/
-var KIND_RX = { cafe: /ca phe|cafe|coffee|tra sua|do uong/, an: /an uong|nha hang|an ngoai/, cho: /\bcho\b|sieu thi|thuc pham/, xe: /xang|di lai|\bxe\b/,
-  dien: /dien|nuoc|internet|vien thong/, kham: /suc khoe|thuoc|y te/, shop: /mua sam|quan ao|thoi trang/, nha: /nha cua|do dung|gia dung/, vui: /giai tri|du lich/, hoc: /con cai|hoc/ };
-var _brx = null;
-function normVN_(s) {
-  return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/[^a-z0-9+&]+/g, ' ').replace(/&/g, ' ').trim();
-}
-function brandOf_(txt) {
-  var t = normVN_(txt); if (!t) return null;
-  if (!_brx) _brx = BRANDS.map(function (b) { return [b[0], b[1], new RegExp(b[2])]; });
-  for (var i = 0; i < _brx.length; i++) if (_brx[i][2].test(t)) return { k: _brx[i][0], n: _brx[i][1] };
-  return null;
-}
-// mục hợp loại quán – xét cả mục con (vd "Ăn uống / Cafe-trà sữa")
-function catFor_(kind, chi) {
-  var ok = chi.filter(function (c) { return !/dau tu/.test(normVN_(c.split(' / ')[0])); }), best = '', bs = 0;
-  var tryK = function (k) {
-    ok.forEach(function (c) {
-      var p = c.split(' / '), g = normVN_(p[0]), sc = p[1] ? normVN_(p.slice(1).join(' ')) : '', v = 0;
-      if (sc && KIND_RX[k].test(sc)) v = 3; else if (!sc && KIND_RX[k].test(g)) v = 2; else if (sc && k !== 'cafe' && KIND_RX[k].test(g)) v = 1;
-      if (v > bs) { bs = v; best = c; }
+  if (action === 'labAdd' || action === 'labDel') return labWrite_(ss, who, action, body);
+
+  if (action === 'salesSet') {
+    const sheet = ss.getSheetByName(SHEET_SALES);
+    if (!sheet) return out_({ ok: false, error: 'Không thấy tab "' + SHEET_SALES + '"' });
+    const tz = ss.getSpreadsheetTimeZone();
+    const n = Math.max(0, sheet.getLastRow() - FIRST_ROW + 1);
+    const rng = n ? sheet.getRange(FIRST_ROW, 1, n, 9) : null;
+    const vals = rng ? rng.getValues() : [], forms = rng ? rng.getFormulas() : [];
+    const rowOf = {}; vals.forEach(function (x, i) { const k = dateKeyAny_(x[0], tz); if (k && !rowOf[k]) rowOf[k] = i; });
+    const num = function (x) { const v = Number(x); return isFinite(v) && v >= 0 && v <= 1e9 ? Math.round(v) : null; };
+    let targets = [];
+    if (body.range) {   // đặt cùng một đơn giá cho nhiều ngày
+      const a = String(body.range.from || ''), b = String(body.range.to || '');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(a) || !/^\d{4}-\d{2}-\d{2}$/.test(b) || a > b) return reject_('khoảng ngày không hợp lệ.');
+      Object.keys(rowOf).forEach(function (k) { if (k >= a && k <= b) targets.push({ date: k, price: body.price, redPrice: body.redPrice }); });
+      if (targets.length > 400) return reject_('khoảng ngày quá dài.');
+    } else {
+      targets = (body.rows || []).slice(0, 60);
+    }
+    // Gom mọi thay đổi rồi ghi theo từng dải ô liền nhau (1 lần ghi cho cả dải) -> nhanh hơn nhiều so với ghi từng ô
+    let updated = 0; const missing = [], dirty = {};   // dirty[cột] = { chỉ số dòng: giá trị }
+    const put = function (i, col, val) { (dirty[col] = dirty[col] || {})[i] = val; };
+    targets.forEach(function (t) {
+      const i = rowOf[String(t.date)];
+      if (i === undefined) { missing.push(t.date); return; }
+      const row = FIRST_ROW + i;
+      if (t.clear === true) {   // nút Xóa ở sổ xuất hàng: xóa đơn giá (trắng, đỏ) và trứng vỡ của ngày; số lượng lấy từ tab trứng giữ nguyên
+        put(i, 3, ''); put(i, 5, ''); put(i, 7, '');
+        updated++; return;
+      }
+      const price = t.price === undefined || t.price === '' || t.price === null ? null : num(t.price);
+      const redPrice = t.redPrice === undefined || t.redPrice === '' || t.redPrice === null ? null : num(t.redPrice);
+      if (price !== null) { put(i, 3, price); if (!forms[i][3]) sheet.getRange(row, 4).setFormula('=B' + row + '*C' + row); }
+      if (redPrice !== null) { put(i, 7, redPrice); if (!forms[i][7]) sheet.getRange(row, 8).setFormula('=F' + row + '*G' + row); }
+      if ((price !== null || redPrice !== null) && !forms[i][8]) sheet.getRange(row, 9).setFormula('=D' + row + '+H' + row);
+      if (t.broken !== undefined) { const b = num(t.broken); if (b !== null) put(i, 5, b || ''); }
+      // Số lượng chỉ ghi khi ô là số nhập tay; ô đang lấy tự động từ tab trứng thì giữ nguyên công thức
+      if (t.qty !== undefined && !forms[i][1]) { const q = num(t.qty); if (q !== null) put(i, 2, q); }
+      if (t.red !== undefined && !forms[i][5]) { const q = num(t.red); if (q !== null) put(i, 6, q || ''); }
+      updated++;
     });
-  };
-  tryK(kind); if (!best && kind === 'cafe') tryK('an');
-  return best;
-}
-// bỏ mã giao dịch / mã đơn (chuỗi in hoa lẫn số dài ≥ 6) khỏi nội dung
-function cleanTxt_(s) {
-  return String(s || '').replace(/\b(?=[A-Z0-9]*\d)(?=[A-Z0-9]*[A-Z])[A-Z0-9]{6,}\b/g, ' ').replace(/\b\d{8,}\b/g, ' ').replace(/\s{2,}/g, ' ').replace(/^[\s\-–:,.]+|[\s\-–:,.]+$/g, '').trim();
-}
-var KIND_LBL = { cafe: 'Cà phê', an: 'Ăn uống' };
-// mục anh đã dùng cho từng nơi mua (học từ sổ – kể cả khi anh sửa tay)
-function placeHistory_() {
-  var sh = sheet_(), n = sh.getLastRow() - 1, map = {};
-  if (n <= 0) return map;
-  sh.getRange(2, 1, n, NCOL).getValues().forEach(function (r) {
-    if (!r[6] || /thu|chuy|vay|no/i.test(normVN_(r[2]))) return;
-    var b = brandOf_(r[6]), key = b ? 'b:' + b.n : 'p:' + normVN_(r[6]);
-    var o = map[key] || (map[key] = {}); o[r[3]] = (o[r[3]] || 0) + 1;
-  });
-  return map;
-}
-function smartCat_(items, cats) {
-  var hist = null;
-  items.forEach(function (it) {
-    it.n = cleanTxt_(it.n); it.p = cleanTxt_(it.p);
-    if (it.t !== 'chi') return;
-    var b = brandOf_(it.p) || brandOf_(it.n);
-    if (b && !/^(Nhà hàng|Chợ|Bệnh viện|Học phí|Gửi xe|Nước sạch)$/.test(b.n) && (!it.p || normVN_(it.p) === normVN_(b.n) || it.p === it.p.toUpperCase())) it.p = b.n;
-    if (!it.n || normVN_(it.n) === normVN_(it.p)) it.n = (b && KIND_LBL[b.k] ? KIND_LBL[b.k] + ' ' : '') + (it.p || '');
-    if (b && /MoMo\)$/.test(b.n)) it.n = 'Đi xe Grab / Xanh SM (trả qua MoMo)'; // thẻ "TAI MOMO HO CHI MINH" = đi xe trả qua MoMo
-    else if (/\b(gd|appcode|so the|ma gd)\b/.test(normVN_(it.n)) || /^[A-Z0-9 .\/:-]{20,}$/.test(it.n || '')) it.n = it.p ? 'Thanh toán tại ' + it.p : it.n;
-    if (!hist) hist = placeHistory_();
-    var key = b ? 'b:' + b.n : 'p:' + normVN_(it.p), h = it.p && hist[key], best = '';
-    if (h) Object.keys(h).forEach(function (c) { if (cats.chi.indexOf(c) >= 0 && (!best || h[c] > h[best])) best = c; });
-    if (best) { it.c = best; it.why = 'theo các lần trước ở ' + it.p; return; }
-    if (b) { var c = catFor_(b.k, cats.chi); if (c) { it.c = c; it.why = 'theo tên quán'; } }
-  });
-  return items;
-}
-
-/* ---------- Đọc bill bằng Gemini ---------- */
-function modelsFetch_(key) {
-  var res;
-  try {
-    res = UrlFetchApp.fetch(GEM_BASE + 'models?pageSize=200', { headers: { 'x-goog-api-key': key }, muteHttpExceptions: true });
-  } catch (e) {
-    return { ok: false, error: 'Không kết nối được Gemini: ' + e.message };
-  }
-  var code = res.getResponseCode();
-  if (code === 400 || code === 401 || code === 403) return { ok: false, error: 'Khoá Gemini không đúng hoặc chưa bật (mã ' + code + ')' };
-  if (code !== 200) return { ok: false, error: 'Gemini báo lỗi ' + code };
-  var list = [];
-  try {
-    (JSON.parse(res.getContentText()).models || []).forEach(function (m) {
-      var name = String(m.name || '').replace(/^models\//, '');
-      var gm = m.supportedGenerationMethods || [];
-      if (gm.indexOf('generateContent') < 0) return;
-      if (!/^gemini-/.test(name) || !/flash/.test(name)) return;
-      if (/image|tts|audio|live|embed|thinking|exp|learnlm|robotics|computer|native/.test(name)) return;
-      list.push(name);
+    Object.keys(dirty).forEach(function (col) {
+      const idx = Object.keys(dirty[col]).map(Number).sort(function (x, y) { return x - y; });
+      let s0 = 0;
+      for (let k = 1; k <= idx.length; k++) {
+        if (k < idx.length && idx[k] === idx[k - 1] + 1) continue;
+        const run = idx.slice(s0, k), rg = sheet.getRange(FIRST_ROW + run[0], Number(col), run.length, 1);
+        rg.setValues(run.map(function (i) { return [dirty[col][i]]; }));
+        if (col !== '5') rg.setNumberFormat('#,##0');   // dấu phân cách hàng nghìn như các ô cũ
+        s0 = k;
+      }
     });
-  } catch (e) {}
-  list.sort(function (a, b) { return modelScore_(b) - modelScore_(a); });
-  return { ok: true, list: list.slice(0, 6) };
-}
-
-function modelScore_(n) {
-  var v = n.match(/gemini-(\d+)(?:\.(\d+))?/), s = 0;
-  if (v) s = (+v[1]) * 100 + (+(v[2] || 0)) * 10;
-  if (/latest/.test(n)) s = 5000;          // bí danh ổn định, luôn trỏ bản mới
-  if (/preview/.test(n)) s -= 300;
-  if (/lite/.test(n)) s -= 50;
-  if (/-\d{3}$|\d{2}-\d{2}/.test(n)) s -= 5; // bản đóng băng theo ngày
-  return s;
-}
-
-// mode 'fast': Flash-Lite trước (nhanh, ~500 lượt/ngày); 'accurate': Flash trước
-// thử tối đa 3 model: 2 model đầu + model Flash (không Lite) đầu tiên nếu chưa có – để không chờ quá lâu
-function trim3_(L) { var out = L.slice(0, 2), f = L.filter(function (m) { return !/lite/.test(m); })[0]; if (f && out.indexOf(f) < 0) out.push(f); else if (L[2] && out.length < 3) out.push(L[2]); return out; }
-function models_(key, mode) {
-  var P = props_(), list = [];
-  var pick = P.getProperty('gemModel');
-  if (pick) list.push(pick);
-  var raw = P.getProperty('gemModels'), c = null;
-  try { c = JSON.parse(raw || 'null'); } catch (e) {}
-  if (!c || Date.now() - c.t > 7 * 864e5) {
-    var m = modelsFetch_(key);
-    if (m.ok) { c = { t: Date.now(), list: m.list }; P.setProperty('gemModels', JSON.stringify(c)); }
+    return out_({ ok: true, updated: updated, missing: missing });
   }
-  (c && c.list || []).concat(GEM_FALLBACK).forEach(function (n) { if (list.indexOf(n) < 0) list.push(n); });
-  if (mode !== 'accurate' && !pick) {
-    var lite = list.filter(function (n) { return /lite/.test(n); }), full = list.filter(function (n) { return !/lite/.test(n); });
-    list = lite.concat(full);
+
+  if (action === 'periodSet' || action === 'periodClear') {
+    const sh = ss.getSheetByName(SHEET_SALES);
+    if (!sh) return out_({ ok: false, error: 'Không thấy tab "' + SHEET_SALES + '"' });
+    const n = Math.max(0, sh.getLastRow() - FIRST_ROW + 1), tz = ss.getSpreadsheetTimeZone();
+    const dv = n ? sh.getRange(FIRST_ROW, 1, n, 1).getValues() : [], rows = {};
+    dv.forEach(function (x, i) { const k = dateKeyAny_(x[0], tz); if (k && !rows[k]) rows[k] = FIRST_ROW + i; });
+    const colL = n ? sh.getRange(FIRST_ROW, 11, n, 3).getValues() : [];
+    let row = Math.floor(Number(body.row));
+    if (action === 'periodClear') {
+      if (!(row >= FIRST_ROW) || row > sh.getLastRow()) return reject_('dòng không hợp lệ.');
+      sh.getRange(row, 12, 1, 4).clearContent();
+      return out_({ ok: true, row: row });
+    }
+    const from = String(body.from || ''), to = body.to ? String(body.to) : '';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || (to && !/^\d{4}-\d{2}-\d{2}$/.test(to))) return reject_('ngày không hợp lệ.');
+    if (to && to < from) return reject_('ngày kết thúc phải sau ngày bắt đầu.');
+    const today = todayVn_(), startRow = rows[from];
+    if (!startRow) return reject_('không có dòng ngày ' + from.split('-').reverse().join('/') + ' trong tab XUẤT HÀNG.');
+    let endRow;
+    if (to) { endRow = rows[to]; if (!endRow) return reject_('không có dòng ngày ' + to.split('-').reverse().join('/') + ' trong tab XUẤT HÀNG.'); }
+    else { const last = Object.keys(rows).filter(function (k) { return k <= today && k >= from; }).sort().pop(); endRow = last ? rows[last] : startRow; }
+    if (!(row >= FIRST_ROW)) {   // đợt mới: dùng dòng trống đầu tiên của bảng, nếu hết thì nối thêm
+      row = 0;
+      for (let i = 0; i < colL.length; i++) { if (String(colL[i][1]).trim() === '' && (colL[i][2] === '' || colL[i][2] === null)) { row = FIRST_ROW + i; break; } }
+      if (!row) row = sh.getLastRow() + 1;
+    }
+    const pd = function (iso) { return iso.slice(8) + '/' + iso.slice(5, 7); };
+    // ghi gọn: ít lệnh gọi vào Sheet nhất có thể (mỗi lệnh mất vài trăm mili giây)
+    const ci = row - FIRST_ROW, oldStt = ci >= 0 && ci < colL.length ? String(colL[ci][0]).trim() : '';
+    let stt = oldStt; if (stt === '') { let mx = 0; colL.forEach(function (r) { const v = Number(r[0]); if (isFinite(v) && v > mx) mx = v; }); stt = mx + 1; }
+    sh.getRange(row, 11, 1, 2).setValues([[stt, pd(from) + '-' + (to ? pd(to) : '')]]);
+    sh.getRange(row, 13, 1, 2).setFormulas([['=sum(B' + startRow + ':B' + endRow + ')', '=sum(I' + startRow + ':I' + endRow + ')']]);
+    if (body.name !== undefined) {   // cột O: tên đợt do người dùng đặt
+      if (String(sh.getRange(1, 15).getValue()).trim() === '') sh.getRange(1, 15).setValue('Tên đợt');
+      sh.getRange(row, 15).setValue(cleanText_(body.name, 60));
+    }
+    return out_({ ok: true, row: row });
   }
-  return list.slice(0, 6);
-}
 
-// cấu hình "suy nghĩ" ít nhất mà model chấp nhận (lv = 0, 1, 2…; undefined = hết cách)
-function thinkCfg_(m, lv) {
-  if (/gemini-1\.|gemini-2\.0/.test(m)) return [null][lv];
-  if (/gemini-2\./.test(m)) return [{ thinkingBudget: 0 }, null][lv];
-  return [{ thinkingLevel: 'minimal' }, { thinkingLevel: 'low' }, null][lv];
-}
-function cache_() { try { return CacheService.getScriptCache(); } catch (e) { return null; } }
+  const sheet = ss.getSheetByName(SHEET_FIN);
+  if (!sheet) return out_({ ok: false, error: 'Không thấy tab "' + SHEET_FIN + '"' });
+  const kind = body.kind === 'thu' ? 'thu' : (body.kind === 'chi' ? 'chi' : '');
+  if (!kind) return reject_('loại phải là thu hoặc chi.');
+  const cols = kind === 'chi' ? { date: 1, text: 2, amount: 3, cat: 4 } : { date: 6, text: 7, amount: 8, cat: 0 };
 
-function billPrompt_(cats, today) {
-  return [
-    'Bạn đọc ảnh hoá đơn / biên lai / ảnh chụp màn hình chuyển khoản của một gia đình Việt Nam và ghi vào sổ thu chi.',
-    'Hôm nay là ' + today + ' (năm-tháng-ngày).',
-    'Chỉ trả về MỘT đối tượng JSON, không thêm chữ nào khác, theo mẫu:',
-    '{"loaiAnh":"sieu_thi|cua_hang|nha_hang|chuyen_khoan|dien_nuoc|khac|khong_phai_bill",',
-    ' "giaoDich":[{"loai":"chi|thu|rut_tien|nop_tien","ngay":"YYYY-MM-DD","tien":235000,"noi":"tên cửa hàng / nhà cung cấp / người nhận hoặc người chuyển",',
-    '   "noidung":"mô tả ngắn gọn, tối đa 60 ký tự","muc":"một mục trong danh sách","nguon":"tien_mat|ngan_hang","mon":[{"ten":"tên món","sl":2,"tien":64000}]}],',
-    ' "ghichu":"lưu ý ngắn nếu có chỗ không chắc"}',
-    'Quy tắc:',
-    '- Hoá đơn siêu thị, cửa hàng, nhà hàng, cà phê: 1 giao dịch "chi". "tien" = số TỔNG CẦN THANH TOÁN cuối cùng (đã trừ giảm giá, đã gồm VAT/phí phục vụ). KHÔNG lấy tiền khách đưa, tiền thối lại, tiền trước giảm giá. "mon" liệt kê các món (tối đa 15 món đầu, tên món ngắn gọn), "tien" của món là thành tiền của dòng đó.',
-    '- Biên lai / ảnh chụp chuyển khoản: tiền chuyển đi là "chi" (noi = tên người nhận, noidung = nội dung chuyển khoản); tiền nhận vào (+, "nhận tiền", "ghi có") là "thu" (noi = người chuyển). "mon" để []. Ảnh lịch sử có nhiều giao dịch thì mỗi giao dịch là một phần tử trong "giaoDich".',
-    '- Ảnh CHUYỂN KHOẢN / giao dịch ngân hàng (Techcombank, Vietcombank, MB…): luôn ghi đủ "tien" và "noidung" kể cả khi không biết là quán gì. "noi" = tên cửa hàng sau chữ "TAI" trong lời nhắn (vd "GD THE ... TAI OHMEE ..." → "OHMEE"), nếu không có thì là tên người / đơn vị nhận. "noidung" là lời nhắn đã bỏ số thẻ, APPCODE, mã giao dịch, viết gọn có dấu (vd "Thanh toán tại OHMEE"; chuyển cho người: "Chuyển tiền cho Phan Thị Thu"). Không rõ mục thì "muc" là mục khác.',
-    '- Lời nhắn có "TAI MOMO HO CHI MINH", hoặc người nhận là ONLINE MOBILE SERVICES JOINT STOCK COMPANY (công ty ví MoMo), đều là tiền đi xe Grab / Xanh SM trả qua MoMo: "noi":"Grab / Xanh SM (MoMo)", "noidung":"Đi xe Grab / Xanh SM (trả qua MoMo)", "muc" = mục đi lại / xăng xe.',
-    '- Biên lai / tin nhắn RÚT TIỀN MẶT (ATM, rút tại quầy) → "loai":"rut_tien" (tiền từ ngân hàng sang tiền mặt, không phải chi). NỘP tiền mặt vào tài khoản → "loai":"nop_tien". "muc" để "".',
-    '- Ảnh chỉ chụp phần cuối của hoá đơn dài (chỉ thấy tổng tiền) vẫn ghi 1 giao dịch "chi" với tổng đó; tên quán, ngày lấy nếu thấy ở phần cuối (dòng cảm ơn, địa chỉ, giờ in), không thấy thì để ""; "mon" để [].',
-    '- Hoá đơn tiền điện, nước, internet, truyền hình, điện thoại: "chi", noidung ghi rõ loại và kỳ, vd "Tiền điện kỳ T10/2026"; tien = tổng tiền phải trả.',
-    '- "nguon": chỉ ghi "tien_mat" khi bill cho thấy rõ trả tiền mặt ("Tiền mặt", "Cash", "TM", có "tiền khách đưa" / "tiền thối lại"). Mọi trường hợp khác (chuyển khoản, quét QR, thẻ, ví điện tử, hoặc không ghi cách trả) → "ngan_hang".',
-    '- Số tiền Việt Nam: dấu chấm hoặc dấu phẩy là phân cách hàng nghìn ("235.000" = 235000, "1,250,000" = 1250000); "235K" hoặc "235k" = 235000. "tien" là số nguyên dương, không có dấu.',
-    '- Ngày theo kiểu Việt Nam ngày/tháng/năm ("05/11/2026" = 2026-11-05). Không có năm thì dùng năm hiện tại (nếu ra ngày ở tương lai thì lấy năm trước). Không thấy ngày thì để "".',
-    '- Mục chi (chọn đúng một, viết y hệt cả phần trước và sau dấu "/"): ' + cats.chi.join(' | '),
-    '- Mục thu (chọn đúng một, viết y hệt): ' + cats.thu.join(' | '),
-    '- Gợi ý: siêu thị / chợ / đồ ăn mang về nấu → mục gần "Đi chợ – siêu thị"; nhà hàng, quán ăn, cà phê, trà sữa → "Ăn uống"; xăng, gửi xe, taxi, Grab → "Xăng xe – đi lại"; thuốc, khám bệnh → "Sức khoẻ"; học phí, sách vở, đồ trẻ em → "Con cái – học hành"; đám cưới, đám hiếu, biếu → "Hiếu hỉ – biếu tặng". Không chắc thì chọn mục "khác".',
-    '- Đầu tư (dùng mục có chữ "đầu tư" nếu danh sách có): chuyển tiền mua đất, đặt cọc nhà → Nhà đất; góp vốn, chuyển tiền dự án → Dự án; nạp tiền tài khoản chứng khoán, mua cổ phiếu → Chứng khoán; mua vàng → Vàng; gửi / mở sổ tiết kiệm → Gửi tiết kiệm. Tiền lãi ngân hàng, lãi tiết kiệm nhận về → Thu đầu tư / Lãi ngân hàng; tiền lợi nhuận, chia lãi từ dự án → Thu từ dự án; cổ tức, tiền bán cổ phiếu → Cổ tức – chứng khoán.',
-    '- Quán cà phê, trà sữa (Starbucks, Highlands, Phúc Long, Phê La, Gong Cha, Katinat, The Coffee House, Cộng, Trung Nguyên, Tocotoco, Mixue…) → mục cà phê / trà sữa nếu danh sách có. Nhà hàng, lẩu, nướng, đồ ăn nhanh (Pizza 4P\'s, Gogi, King BBQ, Meat Plus, Kichi Kichi, Manwah, KFC, Lotteria, Jollibee…) → Ăn uống.',
-    '- KHÔNG đưa mã giao dịch, mã đơn hàng, số hoá đơn, mã QR vào noidung hay noi. noi là tên quán / cửa hàng viết gọn đúng thương hiệu (vd "Starbucks", "Highlands Coffee").',
-    '- noidung viết tiếng Việt có dấu, ngắn gọn, vd "Đi chợ WinMart (12 món)", "Ăn tối Lẩu Phan", "Chuyển tiền học thêm cho cô Hoa".',
-    '- Ảnh không đọc được hoặc không phải hoá đơn / giao dịch: "giaoDich": [] và ghi lý do vào "ghichu".'
-  ].join('\n');
-}
-
-// cho app (đã đăng nhập) gọi thẳng Gemini từ điện thoại – nhanh hơn đi vòng qua máy chủ
-function gemCfg_() {
-  var key = props_().getProperty('gemKey');
-  if (!key) return { ok: false, needKey: true, error: 'Chưa có khoá Gemini' };
-  var think = {}; try { think = JSON.parse(props_().getProperty('gemThink') || '{}'); } catch (e) {}
-  return { ok: true, key: key, models: models_(key, 'accurate'), think: think, prompt: billPrompt_(cats_(), '{TODAY}') };
-}
-
-function bill_(b) {
-  var key = props_().getProperty('gemKey');
-  if (!key) return { ok: false, needKey: true, error: 'Chưa có khoá Gemini – vào Menu → Khoá đọc bill' };
-  if (!b.img) return { ok: false, error: 'Không có ảnh' };
-  var cats = cats_();
-  var today = Utilities.formatDate(new Date(), 'Asia/Ho_Chi_Minh', 'yyyy-MM-dd');
-  var body = {
-    contents: [{ role: 'user', parts: [
-      { text: billPrompt_(cats, today) },
-      { inline_data: { mime_type: b.mime || 'image/jpeg', data: b.img } }
-    ] }],
-    generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 4096 }
-  };
-  var t0 = Date.now(), P = props_(), C = cache_();
-  var think = {}; try { think = JSON.parse(P.getProperty('gemThink') || '{}'); } catch (e) {}
-  var models = trim3_(models_(key, b.mode)), lastErr = '', busy = false, empty = null;
-  for (var i = 0; i < models.length; i++) {
-    var m = models[i], res, code, txt;
-    if (i > 0 && Date.now() - t0 > 40000) { lastErr = 'Gemini phản hồi chậm, thử lại hoặc nhập tay'; busy = true; break; } // không để chờ quá lâu
-    if (empty && /lite/.test(m)) continue; // Lite đã không đọc được → sang thẳng Flash
-    if (C && C.get('q429_' + m)) { busy = true; lastErr = 'Hết lượt miễn phí của Gemini, thử lại sau ít phút'; continue; } // vừa hết lượt → bỏ qua ngay
-    var lv = think[m] || 0;
-    while (true) {
-      var tc = thinkCfg_(m, lv);
-      if (tc) body.generationConfig.thinkingConfig = tc; else delete body.generationConfig.thinkingConfig;
+  if (action === 'finAdd' || action === 'finEdit') {
+    const date = String(body.date || '');
+    const text = cleanText_(body.text, 200), cat = cleanText_(body.cat, 60), amount = Number(body.amount);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return reject_('ngày không hợp lệ.');
+    if (!text) return reject_('chưa có nội dung.');
+    if (!isFinite(amount) || amount <= 0 || amount > 1e12) return reject_('số tiền không hợp lệ.');
+    let row;
+    if (action === 'finAdd') {
+      row = lastRowOf_(sheet, kind === 'chi' ? [1, 2, 3] : [6, 7, 8]) + 1;
+    } else {
+      row = Math.floor(Number(body.row));
+      if (!(row >= FIRST_ROW) || row > sheet.getLastRow()) return reject_('dòng không hợp lệ.');
+      if (sheet.getRange(row, cols.amount).getFormula()) return reject_('ô tiền của dòng này là công thức, hãy sửa trực tiếp trong Sheet.');
+    }
+    if (action === 'finAdd' && row > FIRST_ROW) {   // dòng mới giống dòng ngay trên: phông, căn lề, định dạng số/ngày
       try {
-        res = UrlFetchApp.fetch(GEM_BASE + 'models/' + encodeURIComponent(m) + ':generateContent', {
-          method: 'post', contentType: 'application/json', payload: JSON.stringify(body),
-          headers: { 'x-goog-api-key': key }, muteHttpExceptions: true
-        });
-      } catch (e) { res = null; lastErr = 'Lỗi kết nối Gemini: ' + e.message; break; }
-      code = res.getResponseCode(); txt = res.getContentText();
-      if (code === 400 && /think|budget|level/i.test(txt) && thinkCfg_(m, lv + 1) !== undefined) { lv++; continue; } // model không nhận mức này → thử mức sau
-      break;
+        const w = kind === 'chi' ? 4 : 3;
+        sheet.getRange(row - 1, cols.date, 1, w).copyTo(sheet.getRange(row, cols.date, 1, w), SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false);
+      } catch (e) { /* không chép được định dạng thì dùng định dạng mặc định bên dưới */ }
     }
-    if (!res) continue;
-    if (lv !== (think[m] || 0)) { think[m] = lv; P.setProperty('gemThink', JSON.stringify(think)); }
-    if (code === 200) {
-      var out = parseGem_(txt, cats, today);
-      if (out && !out.items.length && /lite/.test(m) && i < models.length - 1) { empty = out; continue; } // Lite không thấy gì → đọc lại bằng Flash
-      if (out) { smartCat_(out.items, cats); out.ok = true; out.model = m; out.ms = Date.now() - t0; return out; }
-      lastErr = 'Gemini trả về dữ liệu không đọc được';
-      continue;
-    }
-    if (code === 401 || code === 403) return { ok: false, needKey: true, error: 'Khoá Gemini không còn hiệu lực – nhập lại ở Menu → Khoá đọc bill' };
-    if (code === 429) { busy = true; lastErr = 'Hết lượt miễn phí của Gemini, thử lại sau ít phút'; if (C) C.put('q429_' + m, '1', 900); continue; }
-    if (code === 503 || code === 500) { busy = true; lastErr = 'Gemini đang quá tải, thử lại sau'; continue; }
-    lastErr = 'Gemini báo lỗi ' + code + ' (' + m + ')'; // 404 / 400: thử model khác
+    // ghi cả dòng bằng 2 lệnh (giá trị + định dạng) thay vì 5–6 lệnh riêng lẻ: nhanh hơn rõ rệt
+    const w = kind === 'chi' ? 4 : 3, rng = sheet.getRange(row, cols.date, 1, w);
+    rng.setValues([kind === 'chi' ? [dateCell_(date, ss), text, Math.round(amount), cat] : [dateCell_(date, ss), text, Math.round(amount)]]);
+    rng.setNumberFormats([kind === 'chi' ? ['dd/MM/yyyy', 'General', '#,##0', 'General'] : ['dd/MM/yyyy', 'General', '#,##0']]);
+    return out_({ ok: true, row: row });
   }
-  if (empty) { empty.ok = true; empty.ms = Date.now() - t0; return empty; }
-  return { ok: false, busy: busy, error: lastErr || 'Không đọc được bill' };
+
+  if (action === 'finClear') {   // chỉ xóa nội dung ô, KHÔNG xóa hàng (các công thức góp vốn tham chiếu theo số dòng)
+    const row = Math.floor(Number(body.row));
+    if (!(row >= FIRST_ROW) || row > sheet.getLastRow()) return reject_('dòng không hợp lệ.');
+    if (sheet.getRange(row, cols.amount).getFormula()) return reject_('ô tiền của dòng này là công thức, hãy sửa trực tiếp trong Sheet.');
+    const w = kind === 'chi' ? 4 : 3;
+    sheet.getRange(row, cols.date, 1, w).clearContent();
+    return out_({ ok: true, row: row });
+  }
+  return reject_('thao tác không hợp lệ.');
 }
 
-function parseGem_(txt, cats, today) {
-  var j;
+// ===== Nhật ký đăng nhập (chỉ quản trị xem được trong app; nằm ở tab "NHẬT KÝ ĐĂNG NHẬP") =====
+const ACCESS_SHEET = 'NHẬT KÝ ĐĂNG NHẬP';
+const ROLE_VN = { admin: 'Quản trị', viewer: 'Chỉ xem', entry: 'Nhập liệu' };
+function accessSheet_(ss) {
+  let sh = ss.getSheetByName(ACCESS_SHEET);
+  if (!sh) {
+    sh = ss.insertSheet(ACCESS_SHEET);
+    sh.getRange(1, 1, 2000, 1).setNumberFormat('@');   // cột thời gian giữ nguyên dạng chữ, không bị Sheet đổi theo múi giờ/ngôn ngữ
+    sh.getRange(1, 1, 1, 6).setValues([['Thời gian', 'Tên', 'Vai trò', 'Hoạt động', 'Thiết bị', 'Mã thiết bị']]).setFontWeight('bold');
+    sh.setFrozenRows(1); sh.setColumnWidth(1, 150);
+  }
+  return sh;
+}
+// kind: 'Đăng nhập' | 'Đăng nhập sai mã' | 'Truy cập'. throttleSec > 0: mỗi thiết bị chỉ ghi 1 lần trong khoảng đó (tránh ghi mỗi lần app tự làm mới)
+function logAccess_(who, kind, body, throttleSec) {
   try {
-    var r = JSON.parse(txt), c = (r.candidates || [])[0];
-    var s = ((c && c.content && c.content.parts) || []).filter(function (p) { return !p.thought; }).map(function (p) { return p.text || ''; }).join('');
-    s = s.replace(/```json|```/g, '');
-    var a = s.indexOf('{'), z = s.lastIndexOf('}');
-    if (a < 0 || z < a) return null;
-    j = JSON.parse(s.slice(a, z + 1));
+    const dev = cleanText_(body && body.dev, 60), did = cleanText_(body && body.did, 16);
+    if (throttleSec) {
+      try {
+        const c = CacheService.getScriptCache(), k = 'acc:' + (who ? who.name : '?') + ':' + did + ':' + kind;
+        if (c.get(k)) return;
+        c.put(k, '1', throttleSec);
+      } catch (e) { /* không dùng được bộ nhớ đệm thì cứ ghi */ }
+    }
+    const sh = accessSheet_(SpreadsheetApp.getActiveSpreadsheet());
+    sh.appendRow([Utilities.formatDate(new Date(), TZ_VN, 'dd/MM/yyyy HH:mm:ss'), who ? who.name : '(không rõ)', who ? (who.mgr ? 'Quản lý' : (ROLE_VN[who.role] || '')) : '', kind, dev, did]);
+    if (sh.getLastRow() > 3000) sh.deleteRows(2, 1000);   // giữ tối đa ~2000 dòng gần nhất
+    if (kind === 'Đăng nhập' && who) { try { CacheService.getScriptCache().put('acc:' + who.name + ':' + did + ':Truy cập', '1', 1800); } catch (e) { /* bỏ qua */ } }   // vừa đăng nhập thì chưa ghi thêm 'Truy cập'
+  } catch (e) { /* ghi nhật ký lỗi thì bỏ qua, không được làm hỏng đăng nhập */ }
+}
+
+function handle_(token, body) {
+  const who = roleOf_(token);
+  if (!who) { if (body && body.action === 'login') logAccess_(null, 'Đăng nhập sai mã', body, 300); return out_({ ok: false, error: 'Sai mã bảo mật' }); }
+
+  const action = body.action || 'sync';
+  if (action === 'usersList' || action === 'userSave' || action === 'userDel' || action === 'passChange') {
+    const lk = LockService.getScriptLock();
+    if (action !== 'usersList') { try { lk.waitLock(20000); } catch (e) { return out_({ ok: false, error: 'Hệ thống đang bận, hãy thử lại.' }); } }
+    try { usersMemo_ = null; return usersAct_(who, action, body); } finally { if (action !== 'usersList') lk.releaseLock(); }
+  }
+  const finAct = Object.prototype.hasOwnProperty.call(FIN_ACTIONS, action);
+  if (finAct && who.role === 'entry') return out_({ ok: false, error: 'Tài khoản nhập liệu không được xem trang này' });
+  const writes = action === 'sync' || action === 'setConfig' || action === 'approve' || action === 'rejectSub' || (finAct && FIN_ACTIONS[action] === 1);
+  if ((action === 'setConfig' || action === 'approve' || action === 'rejectSub') && who.role !== 'admin') return out_({ ok: false, error: 'Bạn không có quyền thực hiện thao tác này' });
+  if (action === 'sync' && who.role === 'viewer') return out_({ ok: false, error: 'Bạn chỉ có quyền xem, không được sửa hoặc xóa số liệu' });
+  if (action === 'accessLog') {   // chỉ quản trị viên
+    if (who.role !== 'admin' || who.mgr) return out_({ ok: false, error: 'Chỉ quản trị viên mới xem được nhật ký đăng nhập.' });
+    const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ACCESS_SHEET), last = sh ? sh.getLastRow() : 0;
+    if (last < 2) return out_({ ok: true, rows: [] });
+    const take = Math.min(last - 1, 500), vals = sh.getRange(last - take + 1, 1, take, 5).getDisplayValues().reverse();
+    return out_({ ok: true, rows: vals.map(function (r) { return { t: r[0], name: r[1], role: r[2], kind: r[3], dev: r[4] }; }) });
+  }
+  if (action === 'login') logAccess_(who, 'Đăng nhập', body, 0);
+  else if (action === 'list' || action === 'finList') logAccess_(who, 'Truy cập', body, 1800);
+  const lock = LockService.getScriptLock();
+  if (writes) { try { lock.waitLock(25000); } catch (err) { return out_({ ok: false, error: 'Hệ thống đang bận (có người khác đang ghi). Hãy thử lại sau vài giây.' }); } }
+  try {
+    if (finAct) {
+      const ss0 = SpreadsheetApp.getActiveSpreadsheet();
+      return action === 'finList' ? finList_(ss0, who, body.fresh === true) : action === 'labList' ? labList_(ss0, who, body.fresh === true) : action === 'labFile' ? labFile_(ss0, body) : finWrite_(ss0, who, action, body);
+    }
+    // ---- Đường nhanh (không mở Google Sheet nên rất nhanh) ----
+    if (action === 'subs') {
+      // Chỉ trả "số phiên bản" của hàng chờ duyệt để máy khách biết có thay đổi hay chưa
+      return out_({ ok: true, ver: PropertiesService.getScriptProperties().getProperty('subsVer') || '0', role: who.role });
+    }
+    if (action === 'sync' && who.role === 'entry') {
+      // Người nhập liệu: chỉ đưa vào hàng chờ duyệt. Dòng trong Sheet và số gà chết được kiểm tra lại khi quản trị viên duyệt.
+      if ((body.deletes || []).length) return reject_('tài khoản nhập liệu không được xóa số liệu.');
+      const list = body.rows || [];
+      if (!list.length) return out_({ ok: true, updated: 0, missing: [] });
+      if (list.length > 31) return reject_('gửi quá nhiều ngày cùng lúc.');
+      const p = PropertiesService.getScriptProperties(), today = todayVn_(), subs = loadSubs_(p), accept = [], locked = loadLocked_(p);
+      for (let i = 0; i < list.length; i++) {
+        const r = list[i], d = String(r.date || '');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return reject_('ngày không hợp lệ.');
+        if (d > today) return reject_('không được nhập số liệu của ngày chưa tới (' + d.split('-').reverse().join('/') + ').');
+        if (locked.indexOf(d) >= 0) return reject_('ngày ' + d.split('-').reverse().join('/') + ' đã được quản trị viên duyệt và ghi vào sổ, tài khoản nhập liệu không được sửa. Cần sửa hãy nhờ quản trị viên.');
+        if (subs[d] && subs[d].by !== who.name) return reject_('ngày ' + d.split('-').reverse().join('/') + ' đã có số liệu do ' + subs[d].by + ' gửi, đang chờ quản trị viên duyệt.');
+        const v = [r.whiteEggs, r.redEggs, r.brokenEggs, r.deaths].map(Number);
+        if (v.some(function (x) { return !isFinite(x) || x < 0 || x > 1000000; })) return reject_('số liệu không hợp lệ.');
+        accept.push(r);
+      }
+      accept.forEach(function (r) {
+        subs[r.date] = { by: who.name, at: new Date().toISOString(), deaths: Math.floor(Number(r.deaths)), whiteEggs: Math.floor(Number(r.whiteEggs)), redEggs: Math.floor(Number(r.redEggs)), brokenEggs: Math.floor(Number(r.brokenEggs)), notes: String(r.notes || '').slice(0, 240) };
+      });
+      if (accept.length) saveSubs_(p, subs);
+      return out_({ ok: true, updated: accept.length, missing: [] });
+    }
+
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const sheet = ss.getSheetByName(SHEET_NAME);
+    if (!sheet) return out_({ ok: false, error: 'Không thấy tab "' + SHEET_NAME + '" trong file' });
+    const props = PropertiesService.getScriptProperties();
+
+    if (action === 'ping' || action === 'login') return out_({ ok: true, sheet: SHEET_NAME, role: who.role, mgr: !!who.mgr, name: who.name, def: !!who.def, today: todayVn_(), srv: SERVER_VERSION });
+
+    if (action === 'setConfig') {
+      props.setProperty('initialFlock', String(num_(body.initialFlock)));
+      if (body.alerts && typeof body.alerts === 'object') {
+        const a = body.alerts, clean = {};
+        ['deathDay', 'death7', 'rateMin', 'rateDrop', 'brokenDay', 'brokenHigh', 'broken7'].forEach(function (k) {
+          const n = Number(a[k]);
+          if (isFinite(n) && n >= 0 && n <= 100) clean[k] = n;
+        });
+        props.setProperty('alerts', JSON.stringify(clean));
+      }
+      return out_({ ok: true });
+    }
+
+    const dates = action === 'list' ? listRaw_(ss, sheet) : readDates_(ss, sheet);
+
+    // Đọc toàn bộ số liệu để các máy làm mới cho nhau
+    if (action === 'list') {
+      const block = dates.block || [];
+      const records = [];
+      const today = todayVn_(), from = addDays_(today, -6);
+      block.forEach(function (r, i) {
+        const key = dates.keys[i];
+        const white = r[COL.white - COL.deaths];
+        if (!key || white === '' || white === null || !isFinite(Number(white))) return;   // chưa nhập số liệu ngày này
+        if (who.role === 'entry') {
+          // Người nhập liệu chỉ thấy số liệu do chính mình nhập trong 7 ngày gần đây (tính cả hôm nay)
+          if (String(r[COL.by - COL.deaths] || '') !== who.name || key < from || key > today) return;
+        }
+        records.push({
+          date: key,
+          deaths: num_(r[0]),
+          whiteEggs: num_(white),
+          redEggs: num_(r[COL.red - COL.deaths]),
+          brokenEggs: num_(r[COL.broken - COL.deaths]),
+          huyEggs: num_(r[COL.huy - COL.deaths]),
+          notes: String(r[COL.notes - COL.deaths] || '')
+        });
+      });
+      const lockedNow = lockedFrom_(dates, block);
+      const lockedJson = JSON.stringify(lockedNow);
+      if (props.getProperty('lockedDates') !== lockedJson) props.setProperty('lockedDates', lockedJson);
+      const subsAll = loadSubs_(props), subs = [];
+      Object.keys(subsAll).sort().forEach(function (d) {
+        const s = subsAll[d];
+        if (who.role === 'viewer') return;
+        if (who.role === 'entry' && s.by !== who.name) return;
+        const idx = dates.keys.indexOf(d), cur = idx >= 0 ? block[idx] : null;
+        const had = cur && cur[COL.white - COL.deaths] !== '' && cur[COL.white - COL.deaths] !== null;
+        subs.push({ had: !!had, old: had ? { whiteEggs: num_(cur[COL.white - COL.deaths]), redEggs: num_(cur[COL.red - COL.deaths]), brokenEggs: num_(cur[COL.broken - COL.deaths]), deaths: num_(cur[0]) } : null, date: d, by: s.by, at: s.at, deaths: num_(s.deaths), whiteEggs: num_(s.whiteEggs), redEggs: num_(s.redEggs), brokenEggs: num_(s.brokenEggs), notes: String(s.notes || '') });
+      });
+      if (who.role === 'entry') return out_({ ok: true, role: who.role, name: who.name, today: today, records: records, locked: lockedNow, submissions: subs, subsVer: props.getProperty('subsVer') || '0', serverTime: new Date().toISOString(), srv: SERVER_VERSION });
+      const flock = props.getProperty('initialFlock');
+      let alerts = null;
+      try { alerts = JSON.parse(props.getProperty('alerts') || 'null'); } catch (err) { alerts = null; }
+      return out_({ ok: true, role: who.role, name: who.name, today: today, records: records, submissions: subs, subsVer: props.getProperty('subsVer') || '0', initialFlock: flock === null ? DEFAULT_FLOCK : Number(flock), alerts: alerts, serverTime: new Date().toISOString() });
+    }
+
+    // Quản trị viên duyệt / từ chối số liệu do nhập liệu gửi
+    if (action === 'approve' || action === 'rejectSub') {
+      const date = String(body.date || ''), subs = loadSubs_(props), s = subs[date];
+      if (!s) return out_({ ok: false, error: 'Không còn số liệu chờ duyệt của ngày này (có thể đã được xử lý).' });
+      if (action === 'approve') {
+        const row = dates.rowOf[date];
+        if (!row) return out_({ ok: false, error: 'Sheet chưa có dòng cho ngày ' + date.split('-').reverse().join('/') + '. Hãy thêm ngày vào cột A rồi duyệt lại.' });
+        const err = checkEntry_(sheet, row, s);
+        if (err) return out_({ ok: false, error: 'Không duyệt được: ' + err });
+        writeEntryRow_(sheet, row, s, s.by);
+        const lk = loadLocked_(props); if (lk.indexOf(date) < 0) { lk.push(date); props.setProperty('lockedDates', JSON.stringify(lk)); }
+      }
+      delete subs[date]; saveSubs_(props, subs);
+      return out_({ ok: true });
+    }
+
+    // Ghi số liệu: chỉ ghi những dòng thật sự thay đổi
+    const missing = [];
+    let updated = 0;
+    const rows = body.rows || [];
+    if (rows.length && !String(sheet.getRange(2, COL.notes).getValue() || '').trim()) {
+      sheet.getRange(2, COL.notes).setValue('Ghi chú');
+    }
+    if (rows.length && !String(sheet.getRange(2, COL.by).getValue() || '').trim()) {
+      sheet.getRange(2, COL.by).setValue('Người nhập');
+    }
+    const current = dates.count ? sheet.getRange(FIRST_ROW, COL.deaths, dates.count, COL.by - COL.deaths + 1).getValues() : [];
+
+    rows.forEach(function (r) {
+      const row = dates.rowOf[r.date];
+      if (!row) { missing.push(r.date); return; }
+      const cur = current[row - FIRST_ROW];
+      const red = num_(r.redEggs), broken = num_(r.brokenEggs), huy = num_(r.huyEggs);
+      const next = [num_(r.deaths), num_(r.whiteEggs), red || '', broken || '', huy || ''];
+      const note = String(r.notes || '');
+      const same = next.every(function (v, k) { return cur[k] === v; });   // so sánh cả kiểu: ô số lưu dạng chữ sẽ được ghi đè thành số
+      if (!same) sheet.getRange(row, COL.deaths, 1, 5).setValues([next]);
+      if (String(cur[COL.notes - COL.deaths] || '') !== note) sheet.getRange(row, COL.notes).setValue(note);
+      // Ghi tên người nhập khi dòng chưa có (sửa lại số liệu của người khác không đổi tên người nhập)
+      if (!String(cur[COL.by - COL.deaths] || '').trim() && next[1] !== '') sheet.getRange(row, COL.by).setValue(who.name);
+      if (!same || String(cur[COL.notes - COL.deaths] || '') !== note) updated++;
+    });
+
+    (body.deletes || []).forEach(function (d) {
+      const row = dates.rowOf[d];
+      if (!row) return;
+      sheet.getRange(row, COL.deaths, 1, 5).setValues([[0, '', '', '', '']]);
+      sheet.getRange(row, COL.notes).setValue('');
+      sheet.getRange(row, COL.by).setValue('');
+      updated++;
+    });
+
+    SpreadsheetApp.flush();
+    if (rows.length || (body.deletes || []).length) props.deleteProperty('lockedDates');   // quản trị viên vừa ghi/xóa: tính lại danh sách ngày đã khóa ở lần sau
+    const result = { ok: true, updated: updated, missing: missing };
+    if (missing.length && !updated) {
+      result.debug = {
+        dongDauTien: FIRST_ROW,
+        soDongNgay: Object.keys(dates.rowOf).length,
+        o_A_dau: dates.values.slice(0, 2).map(function (r, i) { return { kieu: Object.prototype.toString.call(r[0]), hienThi: dates.displays[i][0] }; }),
+        muiGio: dates.tz
+      };
+    }
+    return out_(result);
+  } catch (err) {
+    return out_({ ok: false, error: String(err && err.message || err) });
+  } finally {
+    if (writes) { bumpGen_(); lock.releaseLock(); }
+  }
+}
+
+
+/**
+ * CHẠY MỘT LẦN trong trình soạn Apps Script (chọn hàm nhapSoLieuThieu rồi bấm Chạy):
+ * điền số liệu 15–22/10/2026 còn thiếu trong tab và đổi ô trứng nguyên đang bị lưu dạng chữ thành số.
+ * Chỉ ghi vào ô còn trống, không đè lên số bạn đã nhập.
+ */
+function nhapSoLieuThieu() {
+  // ngày, chết, trứng nguyên, đỏ, vỡ
+  const data = [
+    ['2026-10-15', 4, 36390, 416, 60], ['2026-10-16', 5, 36420, 416, 60], ['2026-10-17', 4, 36300, 416, 90],
+    ['2026-10-18', 2, 36300, 416, 80], ['2026-10-19', 3, 36150, 416, 90], ['2026-10-20', 3, 36150, 416, 75],
+    ['2026-10-21', 5, 36000, 405, 220], ['2026-10-22', 1, 36000, 410, 120]
+  ];
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_NAME);
+  const dates = readDates_(ss, sheet);
+  let n = 0;
+  data.forEach(function (d) {
+    const row = dates.rowOf[d[0]];
+    if (!row) return;
+    const cur = sheet.getRange(row, COL.deaths, 1, 5).getValues()[0];
+    const fText = typeof cur[1] === 'string' && cur[1].trim() !== '';
+    const fEmpty = cur[1] === '' || cur[1] === null;
+    if (fEmpty || fText) {
+      sheet.getRange(row, COL.deaths, 1, 5).setValues([[d[1], d[2], d[3], d[4], cur[4]]]);
+      n++;
+    }
+  });
+  Logger.log('Đã điền ' + n + ' ngày.');
+}
+
+
+/* ================= TỰ NẠP BẢN MỚI TỪ GITHUB ================= */
+const GH_URL = APP_URL + 'Code.gs';   // Code.gs trên GitHub Pages
+const GH_GIAY = 300;                  // 5 phút kiểm tra GitHub một lần
+const GH_KHOA = 'ghCode';             // khoá đệm + bản tốt gần nhất (Script Properties)
+let GH_MOD_ = undefined;              // undefined: chưa xét; null: dùng chính file này; object: bản từ GitHub
+
+function ghTai_() {   // tải Code.gs từ GitHub; chỉ nhận code có handle_ và SERVER_VERSION
+  try {
+    const r = UrlFetchApp.fetch(GH_URL + '?t=' + Math.floor(Date.now() / 60000), { muteHttpExceptions: true, followRedirects: true });
+    if (r.getResponseCode() !== 200) return null;
+    const code = r.getContentText('UTF-8');
+    return /function\s+handle_\s*\(/.test(code) && /SERVER_VERSION\s*=/.test(code) ? code : null;
   } catch (e) { return null; }
-  var low = function (a) { return a.map(function (x) { return x.toLowerCase(); }); };
-  var lc = low(cats.chi), lt = low(cats.thu);
-  var gd = (j.giaoDich || j.giao_dich || []).map(function (g) {
-    var t = /rut|nop/i.test(g.loai) ? 'ck' : /thu/i.test(g.loai) ? 'thu' : 'chi';
-    var list = t === 'thu' ? cats.thu : cats.chi, ll = t === 'thu' ? lt : lc;
-    var want = String(g.muc || '').toLowerCase().replace(/\s*\/\s*/g, ' / ').trim();
-    var mi = ll.indexOf(want);
-    if (mi < 0 && want) { // Gemini chỉ ghi phần mục con, vd "Nhà đất"
-      var tail = want.split(' / ').pop();
-      for (var q = 0; q < ll.length && mi < 0; q++) if (ll[q].split(' / ').pop() === tail) mi = q;
-    }
-    var d = isoOf_(g.ngay, 'Asia/Ho_Chi_Minh');
-    if (d > today) { // đoán năm sai → lùi một năm
-      var y = +d.slice(0, 4) - 1; d = y + d.slice(4);
-      if (d > today) d = '';
-    }
-    var mon = (g.mon || []).slice(0, 40).map(function (x) {
-      return { ten: String(x.ten || '').slice(0, 80), sl: +x.sl || 0, tien: numOf_(x.tien) };
-    }).filter(function (x) { return x.ten; });
-    var w = t === 'ck' ? (/nop/i.test(g.loai) ? 'tm' : 'nh') : /mat|cash/i.test(g.nguon) ? 'tm' : 'nh'; // không phải tiền mặt → ngân hàng; chuyển: w = ví bị trừ
-    return {
-      t: t, d: d, a: Math.abs(numOf_(g.tien)), w: w,
-      c: t === 'ck' ? (w === 'tm' ? 'Nộp tiền vào ngân hàng' : 'Rút tiền mặt') : mi >= 0 ? list[mi] : list[list.length - 1],
-      p: String(g.noi || '').slice(0, 120),
-      n: String(g.noidung || '').slice(0, 300),
-      mon: mon
-    };
-  }).filter(function (g) { return g.a > 0; });
-  return { kind: String(j.loaiAnh || ''), items: gd, note: String(j.ghichu || '').slice(0, 300) };
 }
+function ghVer_(code) { const m = String(code || '').match(/SERVER_VERSION\s*=\s*'([^']*)'/); return m ? m[1] : ''; }
+function ghBien_(code) {   // biên dịch thành module riêng: tên hàm bên trong không đụng file đang chạy
+  return new Function(code + '\n;return { doGetTrong_: doGetTrong_, doPostTrong_: doPostTrong_, bumpGen_: bumpGen_, capQuyenDrive: capQuyenDrive, SERVER_VERSION: SERVER_VERSION };')();
+}
+function ghCacheGet_() {
+  try { const c = CacheService.getScriptCache(), n = Number(c.get(GH_KHOA + '#n')); if (!n) return null; const keys = []; for (let i = 0; i < n; i++) keys.push(GH_KHOA + '#' + i); const m = c.getAll(keys); let s = ''; for (let i = 0; i < n; i++) { if (m[keys[i]] == null) return null; s += m[keys[i]]; } return s; } catch (e) { return null; }
+}
+function ghCachePut_(code) {   // code rỗng = "GitHub trùng bản này" (khỏi tải lại trong 5 phút)
+  try { const put = {}, size = 30000; let n = 0; for (let i = 0; i < code.length; i += size) put[GH_KHOA + '#' + (n++)] = code.slice(i, i + size); put[GH_KHOA + '#n'] = String(n || -1); CacheService.getScriptCache().putAll(put, GH_GIAY); } catch (e) { /* bỏ qua */ }
+}
+function ghCat_(code) {   // bản tốt gần nhất: mỗi phần ≤ 2.500 ký tự (dưới giới hạn 9 KB/khoá)
+  const p = PropertiesService.getScriptProperties(), old = Number(p.getProperty(GH_KHOA + '#n')) || 0, put = {}, size = 2500;
+  let n = 0; for (let i = 0; i < code.length; i += size) put[GH_KHOA + '#' + (n++)] = code.slice(i, i + size);
+  put[GH_KHOA + '#n'] = String(n); p.setProperties(put, false);
+  for (let i = n; i < old; i++) p.deleteProperty(GH_KHOA + '#' + i);
+}
+function ghDocCat_() {
+  const p = PropertiesService.getScriptProperties(), n = Number(p.getProperty(GH_KHOA + '#n')) || 0;
+  let s = ''; for (let i = 0; i < n; i++) s += p.getProperty(GH_KHOA + '#' + i) || '';
+  return n ? s : null;
+}
+// Trả về module bản GitHub nếu khác bản đang dán, hoặc null để chạy chính file này.
+function ghMod_(epTai) {
+  if (GH_MOD_ !== undefined && !epTai) return GH_MOD_;
+  let code = null;
+  if (!epTai) {
+    try { if (CacheService.getScriptCache().get(GH_KHOA + '#n') === '-1') return (GH_MOD_ = null); } catch (e) { /* bỏ qua */ }
+    code = ghCacheGet_();
+  }
+  if (!code) {
+    const moi = ghTai_();
+    if (moi && ghVer_(moi) === SERVER_VERSION) { ghCachePut_(''); return (GH_MOD_ = null); }   // GitHub = bản đang dán
+    if (moi) { try { const m = ghBien_(moi); ghCachePut_(moi); if (moi !== ghDocCat_()) ghCat_(moi); return (GH_MOD_ = m); } catch (e) { /* bản GitHub lỗi */ } }
+    code = ghDocCat_();   // GitHub lỗi: dùng bản tốt gần nhất (nếu khác bản đang dán)
+    if (!code || ghVer_(code) === SERVER_VERSION) { ghCachePut_(''); return (GH_MOD_ = null); }
+    ghCachePut_(code);
+  }
+  try { return (GH_MOD_ = ghBien_(code)); } catch (e) { return (GH_MOD_ = null); }
+}
+function doGet(e) { let m = null; try { m = ghMod_(); } catch (err) { m = null; } return m ? m.doGetTrong_(e) : doGetTrong_(e); }
+function doPost(e) { let m = null; try { m = ghMod_(); } catch (err) { m = null; } return m ? m.doPostTrong_(e) : doPostTrong_(e); }
 
-/* ---------- Chạy tay trong trình soạn Apps Script ---------- */
-// Chạy MỘT lần để cấp quyền (bảng tính + kết nối Gemini + Google Calendar). Chạy lại khi bản mới cần thêm quyền.
+// Chạy MỘT LẦN (và khi bản mới cần thêm quyền): cấp quyền Sheet, Drive, tải từ GitHub.
 function capQuyen() {
-  // Google cho phép bỏ tích từng quyền khi cấp; dòng này buộc hỏi lại các quyền còn thiếu (vd Google Drive cho ảnh gia đình)
   if (ScriptApp.requireAllScopes) ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
-  sheet_();
-  try { UrlFetchApp.fetch(GEM_BASE + 'models', { muteHttpExceptions: true }); } catch (e) {}
-  try { CalendarApp.getDefaultCalendar(); } catch (e) {} // quyền tạo nhắc ngày giỗ trên Google Calendar
-  try { ScriptApp.getProjectTriggers(); } catch (e) {}     // quyền tự gia hạn nhắc hằng tháng
-  var anh = '';                                             // quyền lưu ảnh gia đình trên Google Drive
-  try { anh = 'OK – thư mục ảnh: https://drive.google.com/drive/folders/' + photoDir_().getId(); } catch (e) { anh = 'CHƯA ĐƯỢC – ' + e.message; }
-  Logger.log('Đã cấp quyền. Mật khẩu hiện tại: ' + (auth_().def ? 'admin (mặc định)' : 'đã đổi'));
-  Logger.log('Ảnh gia đình (Google Drive): ' + anh);
-  Logger.log('Máy chủ bản ' + VER + '. Nhớ: Triển khai → Quản lý → Sửa → Phiên bản mới → Triển khai.');
+  SpreadsheetApp.getActiveSpreadsheet(); UrlFetchApp.getRequest(GH_URL);
+  let drive = ''; try { drive = 'OK – thư mục ' + labFolder_().getName(); } catch (e) { drive = 'CHƯA ĐƯỢC – ' + e.message; }
+  const m = ghMod_(true);
+  Logger.log('Đã cấp quyền. Lưu phiếu xét nghiệm (Drive): ' + drive);
+  Logger.log('Bản đang dán: ' + SERVER_VERSION + ' · đang chạy: ' + (m ? m.SERVER_VERSION + ' (từ GitHub)' : SERVER_VERSION));
+}
+// QUÊN MẬT KHẨU: chọn hàm này → Chạy. Mật khẩu của tài khoản Quản trị đầu tiên trở về "admin"
+// (đăng nhập xong app sẽ bắt đổi). Tài khoản khác giữ nguyên. Nhật ký thực thi ghi tên các tài khoản.
+function datLaiMatKhau() {
+  const list = usersLoad_().slice(), ad = list.find(function (u) { return u.role === 'admin'; });
+  if (!ad) { const u = userMake_('Quản trị', 'admin', DEFAULT_PASS); list.unshift(u); usersSave_(list); Logger.log('Đã tạo tài khoản Quản trị, mật khẩu: admin'); return; }
+  list.forEach(function (u) { if (u !== ad && u.hash === passHash_(u.salt, DEFAULT_PASS)) { u.salt = newSalt_(); u.hash = passHash_(u.salt, newSalt_()); } });   // tránh 2 người cùng mật khẩu admin
+  ad.salt = newSalt_(); ad.hash = passHash_(ad.salt, DEFAULT_PASS); ad.def = 1; usersSave_(list);
+  Logger.log('Mật khẩu của "' + ad.name + '" đã đặt lại thành: admin');
+  Logger.log('Các tài khoản: ' + list.map(function (u) { return u.name + ' (' + ({ admin: 'Quản trị', mgr: 'Quản lý', viewer: 'Chỉ xem', entry: 'Nhập liệu' }[u.role] || u.role) + ')'; }).join(', '));
+}
+// Tải ngay bản mới nhất từ GitHub (không chờ 5 phút).
+function napLaiNgay() {
+  try { CacheService.getScriptCache().remove(GH_KHOA + '#n'); } catch (e) { /* bỏ qua */ }
+  const m = ghMod_(true);
+  Logger.log('Đang chạy máy chủ bản ' + (m ? m.SERVER_VERSION + ' (từ GitHub)' : SERVER_VERSION + ' (bản đang dán, trùng GitHub)'));
 }
 
-// Quên mật khẩu: chạy hàm này → mật khẩu trở về "admin".
-function datLaiMatKhau() {
-  props_().deleteProperty('auth');
-  auth_();
-  Logger.log('Mật khẩu của chủ sổ đã đặt lại thành: admin (mật khẩu của người kia giữ nguyên)');
-}
