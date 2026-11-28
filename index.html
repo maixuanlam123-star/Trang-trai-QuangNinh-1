@@ -17,14 +17,19 @@
       if (!('serviceWorker' in navigator)) return;
       navigator.serviceWorker.register('sw.js').catch(function () { /* thiếu sw.js thì vẫn chạy bình thường */ });
       // sw.js mở app ngay từ bản đã lưu trong máy, tải bản mới ở nền; index.html đổi thì báo ở đây
-      navigator.serviceWorker.addEventListener('message', function (e) {
-        if (e.data !== 'new-version' || document.getElementById('updBar')) return;
+      // Có bản app mới: máy đang rảnh (không mở cửa sổ, không gõ dở) thì tự tải lại để mọi máy cùng một bản; đang bận thì hiện thanh "Tải lại"
+      window.appUpdate = function (ver) {
+        var a = document.activeElement, busy = !!document.querySelector('.modal:not([hidden])') || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'button');
+        var tried = ''; try { tried = sessionStorage.getItem('qltg-upd') || ''; } catch (_) {}
+        if (!busy && ver && tried !== ver) { try { sessionStorage.setItem('qltg-upd', ver); } catch (_) {} location.reload(); return; }
+        if (document.getElementById('updBar')) return;
         var b = document.createElement('div'); b.id = 'updBar'; b.setAttribute('role', 'status');
         b.style.cssText = 'position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:9999;display:flex;align-items:center;gap:12px;background:#4a2414;color:#fff;padding:10px 10px 10px 16px;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.25);font:600 15px/1.3 system-ui,sans-serif;max-width:calc(100vw - 24px);width:max-content';
         b.innerHTML = '<span style="white-space:nowrap">Đã có bản app mới</span><button type="button" style="white-space:nowrap;border:0;border-radius:10px;background:#f59e0b;color:#2b1408;font:800 14px system-ui,sans-serif;padding:8px 14px;cursor:pointer">Tải lại</button><button type="button" aria-label="Để sau" style="border:0;background:none;color:#fff;font-size:18px;padding:4px 6px;cursor:pointer">✕</button>';
         b.children[1].onclick = function () { location.reload(); }; b.children[2].onclick = function () { b.remove(); };
         document.body.appendChild(b);
-      });
+      };
+      navigator.serviceWorker.addEventListener('message', function (e) { if (e.data === 'new-version') window.appUpdate('sw-' + Date.now()); });
     })();
   </script>
   <style>
@@ -925,7 +930,7 @@
       </div>
     </section>
     <button type="button" class="button button-primary" id="pwaInstall" hidden style="margin:10px 0 0;width:100%">📲 Cài app vào màn hình chờ</button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 28/11/2026-c<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 28/11/2026-d<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -1507,7 +1512,22 @@
       const VN_MS = 7 * 3600e3, isoVN = ms => new Date(ms + VN_MS).toISOString().slice(0, 10), timeVN = ms => new Date(ms + VN_MS).toISOString().slice(11, 16);
       function todayIso() { return isoVN(Date.now()); }
       function parseDate(date) { return new Date(`${date}T12:00:00+07:00`); }
-      const showSrv = v => { try { const e = document.querySelector('#srvVer'); if (e) e.textContent = ' · Máy chủ ' + String(v).slice(0, 20); } catch (_) { /* bỏ qua */ } };   // bản Code.gs máy chủ đang chạy
+      // Mọi máy cùng một bản: 3 phút một lần (và khi mở lại app) hỏi GitHub bản index.html mới nhất; khác bản đang chạy thì cập nhật bộ nhớ đệm rồi tải lại
+      const APP_VER = ((document.querySelector('.copyright') || {}).textContent || '').match(/Bản (\d{2}\/\d{2}\/\d{4}-[a-z]+)/)?.[1] || '';
+      async function checkAppUpdate() {
+        if (!APP_VER || !window.appUpdate || !(location.protocol === 'https:' || location.hostname === 'localhost') || /google(usercontent)?\.com$/.test(location.hostname)) return;
+        try {
+          const url = new URL('./', location.href).href, r = await fetch(url, { cache: 'no-store' }); if (!r.ok) return;
+          const t = await r.clone().text(), v = (t.match(/Bản (\d{2}\/\d{2}\/\d{4}-[a-z]+)</) || [])[1];
+          if (!v || v === APP_VER) return;
+          try { if (window.caches) await (await caches.open('trai-ga-v1')).put(url, r); } catch (_) { /* không có bộ nhớ đệm */ }
+          window.appUpdate(v);
+        } catch (_) { /* mất mạng */ }
+      }
+      setInterval(() => { if (!document.hidden) checkAppUpdate(); }, 180000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) checkAppUpdate(); });
+      setTimeout(checkAppUpdate, 4000);
+      const showSrv = v => { try { const e = document.querySelector('#srvVer'); if (!e) return; e.textContent = v ? ' · Máy chủ ' + String(v).slice(0, 20) : ' · MÁY CHỦ BẢN CŨ – cần dán Code.gs mới vào Apps Script'; e.style.color = v ? '' : '#b42318'; e.style.fontWeight = v ? '' : '700'; } catch (_) { /* bỏ qua */ } };   // máy chủ không báo số bản = Code.gs trước 24/11   // bản Code.gs máy chủ đang chạy
       const dayTxt = n => `(${(Math.round(n / 300 * 10) / 10).toLocaleString('vi-VN')} dây)`;   // quy ra dây: 1 dây = 300 quả
       function formatDate(date) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date); return m ? m[3] + '/' + m[2] + '/' + m[1] : dateFormat.format(parseDate(date)); }
       function shortDate(date) { const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(date); return m ? m[2] + '/' + m[1] : shortDateFormat.format(parseDate(date)); }
@@ -2101,7 +2121,7 @@
         finBusy = true;
         try {
           const data = await callScript(fresh ? { action: 'finList', fresh: true } : { action: 'finList' });
-          fin = { tcCfg: data.tcCfg || null, sales: data.sales || [], periods: data.periods || [], periodTotal: data.periodTotal || null, chi: data.chi || [], thu: data.thu || [], holders: data.holders || [], sheetTotals: data.sheetTotals || null, loaded: true, error: '' };
+          fin = { dupOk: Array.isArray(data.dupOk) ? data.dupOk : (fin.dupOk || []), tcCfg: data.tcCfg || null, sales: data.sales || [], periods: data.periods || [], periodTotal: data.periodTotal || null, chi: data.chi || [], thu: data.thu || [], holders: data.holders || [], sheetTotals: data.sheetTotals || null, loaded: true, error: '' };
           applySalesPatches(); finLoadedAt = Date.now();
           try { localStorage.setItem(FIN_KEY, JSON.stringify(fin)); } catch (_) { /* bỏ qua */ }
         } catch (error) {
@@ -2795,11 +2815,17 @@
         // 5. nghi trùng
         const DUP_KEY = 'quan-ly-trai-ga-dup-ok';
         let okSet = new Set(); try { okSet = new Set(JSON.parse(localStorage.getItem(DUP_KEY) || '[]')); } catch (_) { /* bỏ qua */ }
+        (fin.dupOk || []).forEach(h => okSet.add(h));   // xác nhận đã lưu trên máy chủ (dùng chung mọi máy)
+        const dupH = k => { let h = 0x811c9dc5; for (let i = 0; i < k.length; i++) h = Math.imul(h ^ k.charCodeAt(i), 16777619) >>> 0; return 'h' + h.toString(36) + k.length.toString(36); };
         const dupOf = (list, k) => { const m = new Map(); list.forEach(r => { const key = [k, r.date || r.dateText, r.amount, String(r.text || '').trim().toLowerCase()].join('|'); m.set(key, (m.get(key) || []).concat([{ ...r, k }])); }); return [...m.entries()].filter(([, g]) => g.length > 1 && g[0].amount > 0).map(([key, g]) => ({ key: key + '|' + g.length, g })); };
         const dupAll = dupOf(M.chi, 'Chi').concat(dupOf(M.thu, 'Thu')).filter(d => R.all || d.g.some(inP));
-        const dups = dupAll.filter(d => !okSet.has(d.key)), okN = dupAll.length - dups.length;
+        if (isAdmin() && Array.isArray(fin.dupOk) && fin.loaded) {   // xác nhận cũ chỉ lưu trên máy này: đưa lên máy chủ một lần
+          const old = [...okSet].filter(k => /^(Chi|Thu)\|/.test(k)).map(dupH).filter(h => !fin.dupOk.includes(h));
+          if (old.length) { fin.dupOk = fin.dupOk.concat(old); callScript({ action: 'dupOkAdd', keys: old.slice(0, 100) }).then(r => { if (r && Array.isArray(r.dupOk)) fin.dupOk = r.dupOk; }).catch(() => { /* bỏ qua */ }); }
+        }
+        const dups = dupAll.filter(d => !okSet.has(d.key) && !okSet.has(dupH(d.key))), okN = dupAll.length - dups.length;
         out.push({ id: 'dup', bad: dups.length, t: dups.length ? `<b>${dups.length} nhóm khoản nghi bị ghi trùng</b> (cùng ngày, cùng số tiền, cùng nội dung).` : `Không thấy khoản thu chi nào bị ghi trùng${okN ? ` (${okN} nhóm giống nhau bạn đã xác nhận là đúng)` : ''}.`, h: 'Nếu là khoản thật (ví dụ góp vốn chia nhiều lần, lương nhiều người) thì bấm "Các khoản này đều đúng". Nếu đúng là ghi trùng thì xoá bớt một dòng trong Sheet.',
-          action: dups.length ? { label: 'Các khoản này đều đúng', note: 'Không cảnh báo lại các nhóm này (nhóm trùng mới vẫn được báo).', fn: () => { dups.forEach(d => okSet.add(d.key)); try { localStorage.setItem(DUP_KEY, JSON.stringify([...okSet])); } catch (_) { /* bỏ qua */ } } } : null,
+          action: dups.length ? { label: 'Các khoản này đều đúng', note: 'Không cảnh báo lại các nhóm này (nhóm trùng mới vẫn được báo).', fn: () => { const hs = dups.map(d => dupH(d.key)); hs.forEach(h => okSet.add(h)); fin.dupOk = [...new Set((fin.dupOk || []).concat(hs))]; try { localStorage.setItem(DUP_KEY, JSON.stringify([...okSet])); localStorage.setItem(FIN_KEY, JSON.stringify(fin)); } catch (_) { /* bỏ qua */ } if (isAdmin()) callScript({ action: 'dupOkAdd', keys: hs }).then(r => { if (r && Array.isArray(r.dupOk)) fin.dupOk = r.dupOk; }).catch(() => { /* máy chủ cũ: vẫn lưu trên máy này */ }); } } : null,
           rows: () => dups.flatMap(d => d.g.map(r => ({ c: [r.date ? dmy(r.date) : (r.dateText || '—'), r.text || '—', `${r.k} · dòng ${r.row}`, mf(r.amount)], v: r.amount }))), cols: ['Ngày', 'Nội dung', 'Loại · vị trí', 'Số tiền'] });
         // 6. vốn góp: sổ thu so với bảng vốn góp
         const hs = fin.holders || [], tab = sumBy(hs, h => h.total), book = sumBy(M.thu.filter(r => r.kind === 'von'), r => r.amount) - sumBy(M.refunds, r => r.amount);
@@ -4588,7 +4614,7 @@
           }
           if (Array.isArray(data.locked)) lockedDates = data.locked;
           if (data.subsVer !== undefined) subsVer = String(data.subsVer);
-          if (data.srv) showSrv(data.srv);
+          showSrv(data.srv || '');
           const changed = JSON.stringify(subs) !== subsSig || recordsSignature(state.records) !== recordsSignature(records) || flock !== state.initialFlock || JSON.stringify(alerts) !== JSON.stringify(normalizeAlerts(state.alerts));
           state.records = records; state.initialFlock = flock; state.alerts = alerts; saveState(); saveSync();
           if (changed) render();

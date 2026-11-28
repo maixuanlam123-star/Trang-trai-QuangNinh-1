@@ -46,7 +46,7 @@ const ENTRIES = {
 };
 const DEFAULT_PASS = 'admin';
 const APP_URL = 'https://maixuanlam123-star.github.io/Trang-trai-QuangNinh-1/';
-const SERVER_VERSION = '28/11/2026-c';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
+const SERVER_VERSION = '28/11/2026-d';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
 const DEFAULT_FLOCK = 38950;   // Số gà đầu kỳ mặc định khi chưa ai lưu
 
 const ROLE_KEYS = ['admin', 'mgr', 'viewer', 'entry'];
@@ -316,7 +316,7 @@ const SHEET_SALES = 'XUẤT HÀNG';
 const SHEET_FIN = 'THU CHI';
 // XUẤT HÀNG: A ngày | B trứng trắng | C đơn giá | D tiền trắng | E trứng vỡ | F trứng đỏ | G đơn giá đỏ | H tiền đỏ | I tổng tiền | K..N bảng theo đợt, O tên đợt
 // THU CHI:  chi = A ngày, B nội dung, C thành tiền, D mục chi phí;  thu = F ngày, G nội dung, H thành tiền;  góp vốn = I..L (công thức, chỉ đọc)
-const FIN_ACTIONS = { finList: 0, labList: 0, labFile: 0, labAdd: 1, labDel: 1, salesSet: 1, periodSet: 1, periodClear: 1, finAdd: 1, finEdit: 1, finClear: 1, tcCfgSet: 1 };
+const FIN_ACTIONS = { finList: 0, labList: 0, labFile: 0, labAdd: 1, labDel: 1, salesSet: 1, periodSet: 1, periodClear: 1, finAdd: 1, finEdit: 1, finClear: 1, tcCfgSet: 1, dupOkAdd: 1 };
 
 function dateKeyAny_(v, tz) {
   if (v instanceof Date) return Utilities.formatDate(v, tz, 'yyyy-MM-dd');
@@ -426,7 +426,7 @@ function finListBuild_(ss, who) {
   const sales = ss.getSheetByName(SHEET_SALES), fin = ss.getSheetByName(SHEET_FIN);
   if (!sales || !fin) return { ok: false, error: 'Không thấy tab "' + SHEET_SALES + '" hoặc "' + SHEET_FIN + '" trong file' };
   const tz = ss.getSpreadsheetTimeZone();
-  const out = { ok: true, role: who.role, sales: [], periods: [], periodTotal: null, chi: [], thu: [], holders: [], today: todayVn_(), tcCfg: tcCfgRead_() };
+  const out = { ok: true, role: who.role, sales: [], periods: [], periodTotal: null, chi: [], thu: [], holders: [], today: todayVn_(), tcCfg: tcCfgRead_(), dupOk: dupOkRead_() };
 
   const sn = Math.max(0, sales.getLastRow() - FIRST_ROW + 1);
   if (sn) {
@@ -598,6 +598,7 @@ function capQuyenDrive() { labFolder_(); }
 
 // ===== Cài đặt khấu hao của tab Tài chính (dùng chung mọi máy, lưu trong Script Properties) =====
 // { cats: { "<tên mục chi>": số tháng (0 = chi phí vận hành) }, salv: { "<nhóm>": giá trị thu hồi cuối kỳ (đ) }, texts: [ { key: "<chữ trong nội dung>", months: số tháng } ] }
+function dupOkRead_() { try { const v = JSON.parse(PropertiesService.getScriptProperties().getProperty('dupOk') || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
 function tcCfgRead_() {
   try { const v = PropertiesService.getScriptProperties().getProperty('tcCfg'); return v ? JSON.parse(v) : null; } catch (e) { return null; }
 }
@@ -612,6 +613,14 @@ function tcCfgClean_(c) {
 
 function finWrite_(ss, who, action, body) {
   if (who.role !== 'admin') return out_({ ok: false, error: 'Chỉ quản trị viên mới được sửa hai trang Xuất hàng và Thu chi' });
+
+  if (action === 'dupOkAdd') {   // "Các khoản này đều đúng" ở Kiểm tra số liệu: lưu chung cho mọi máy
+    const set = dupOkRead_();
+    (Array.isArray(body.keys) ? body.keys : []).slice(0, 100).forEach(function (k) { k = String(k || '').slice(0, 200); if (k && set.indexOf(k) < 0) set.push(k); });
+    let keep = set.slice(-600); while (keep.length && JSON.stringify(keep).length > 8000) keep = keep.slice(1);   // Script Properties: mỗi khoá tối đa 9 KB
+    PropertiesService.getScriptProperties().setProperty('dupOk', JSON.stringify(keep));
+    return out_({ ok: true, dupOk: keep });
+  }
 
   if (action === 'tcCfgSet') {
     const cfg = tcCfgClean_(body.cfg);
@@ -910,7 +919,7 @@ function handle_(token, body) {
       const flock = props.getProperty('initialFlock');
       let alerts = null;
       try { alerts = JSON.parse(props.getProperty('alerts') || 'null'); } catch (err) { alerts = null; }
-      return out_({ ok: true, role: who.role, name: who.name, today: today, records: records, submissions: subs, subsVer: props.getProperty('subsVer') || '0', initialFlock: flock === null ? DEFAULT_FLOCK : Number(flock), alerts: alerts, serverTime: new Date().toISOString() });
+      return out_({ ok: true, role: who.role, name: who.name, today: today, records: records, submissions: subs, subsVer: props.getProperty('subsVer') || '0', initialFlock: flock === null ? DEFAULT_FLOCK : Number(flock), alerts: alerts, serverTime: new Date().toISOString(), srv: SERVER_VERSION });
     }
 
     // Quản trị viên duyệt / từ chối số liệu do nhập liệu gửi
