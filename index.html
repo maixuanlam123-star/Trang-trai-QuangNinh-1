@@ -930,7 +930,7 @@
       </div>
     </section>
     <button type="button" class="button button-primary" id="pwaInstall" hidden style="margin:10px 0 0;width:100%">📲 Cài app vào màn hình chờ</button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 28/11/2026-d<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 28/11/2026-e<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -4483,10 +4483,12 @@
       function loadSync() {
         try {
           const saved = JSON.parse(localStorage.getItem(SYNC_KEY));
-          if (saved && typeof saved === 'object') sync = { url: String(saved.url || ''), token: String(saved.token || ''), role: ['admin', 'viewer', 'entry'].includes(saved.role) ? saved.role : '', mgr: !!saved.mgr, name: String(saved.name || ''), today: String(saved.today || ''), flockPending: !!saved.flockPending, pending: saved.pending && typeof saved.pending === 'object' ? saved.pending : {} };
+          if (saved && typeof saved === 'object') sync = { urlCustom: !!saved.urlCustom, url: String(saved.url || ''), token: String(saved.token || ''), role: ['admin', 'viewer', 'entry'].includes(saved.role) ? saved.role : '', mgr: !!saved.mgr, name: String(saved.name || ''), today: String(saved.today || ''), flockPending: !!saved.flockPending, pending: saved.pending && typeof saved.pending === 'object' ? saved.pending : {} };
         } catch (_) { /* dùng cấu hình mặc định */ }
         if (!sync.token) sync.role = '';
         if (!sync.url && DEFAULT_SYNC_URL) sync.url = DEFAULT_SYNC_URL;
+        // mọi máy dùng chung MỘT máy chủ: địa chỉ cũ còn lưu trong máy (từ trước khi cài sẵn) → chuyển về địa chỉ cài sẵn; chỉ giữ địa chỉ khác nếu người dùng tự đổi
+        if (DEFAULT_SYNC_URL && sync.url !== DEFAULT_SYNC_URL && !sync.urlCustom) { sync.url = DEFAULT_SYNC_URL; try { localStorage.setItem(SYNC_KEY, JSON.stringify(sync)); } catch (_) { /* bỏ qua */ } }
         if (!DEFAULT_SYNC_URL || sync.url !== DEFAULT_SYNC_URL) $('syncUrlBox').hidden = false;   // chưa cài sẵn hoặc đang dùng địa chỉ khác thì hiện ô nhập
         else $('syncUrlChg').hidden = false;
         $('syncUrlChg').addEventListener('click', () => { $('syncUrlBox').hidden = false; $('syncUrlChg').hidden = true; syncEls.url.focus(); syncEls.url.select(); });
@@ -4675,7 +4677,7 @@
       });
       document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (!$('pwModal').hidden) pwClose(); if (!$('usersModal').hidden) $('usersModal').hidden = true; });
       syncEls.login.addEventListener('click', async () => {
-        sync.url = syncEls.url.value.trim(); sync.token = syncEls.token.value.trim();
+        sync.url = syncEls.url.value.trim() || DEFAULT_SYNC_URL; sync.urlCustom = !!DEFAULT_SYNC_URL && sync.url !== DEFAULT_SYNC_URL; sync.token = syncEls.token.value.trim();
         if (!syncReady()) { setSyncStatus('Chưa đăng nhập'); setSyncMessage('Địa chỉ phải có dạng https://script.google.com/macros/s/.../exec và cần nhập mã đăng nhập.', true); return; }
         setSyncStatus('Đang đăng nhập…');
         try {
