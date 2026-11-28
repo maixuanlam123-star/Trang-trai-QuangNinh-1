@@ -11,10 +11,20 @@
   <script>
     // Cài như ứng dụng (PWA) khi chạy trên GitHub Pages: bấm icon ngoài màn hình chờ sẽ mở lại đúng cửa sổ app, không tạo thêm tab mới.
     (function () {
-      if (location.protocol !== 'https:' || /google(usercontent)?\.com$/.test(location.hostname)) return;
+      if ((location.protocol !== 'https:' && location.hostname !== 'localhost') || /google(usercontent)?\.com$/.test(location.hostname)) return;
       var add = function (rel, href, extra) { var l = document.createElement('link'); l.rel = rel; l.href = href; if (extra) l.setAttribute('sizes', extra); document.head.appendChild(l); };
       add('manifest', 'manifest.webmanifest'); add('apple-touch-icon', 'apple-touch-icon.png', '180x180');
-      if ('serviceWorker' in navigator) window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () { /* thiếu sw.js thì vẫn chạy bình thường */ }); });
+      if (!('serviceWorker' in navigator)) return;
+      navigator.serviceWorker.register('sw.js').catch(function () { /* thiếu sw.js thì vẫn chạy bình thường */ });
+      // sw.js mở app ngay từ bản đã lưu trong máy, tải bản mới ở nền; index.html đổi thì báo ở đây
+      navigator.serviceWorker.addEventListener('message', function (e) {
+        if (e.data !== 'new-version' || document.getElementById('updBar')) return;
+        var b = document.createElement('div'); b.id = 'updBar'; b.setAttribute('role', 'status');
+        b.style.cssText = 'position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:9999;display:flex;align-items:center;gap:12px;background:#4a2414;color:#fff;padding:10px 10px 10px 16px;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.25);font:600 15px/1.3 system-ui,sans-serif;max-width:calc(100vw - 24px);width:max-content';
+        b.innerHTML = '<span style="white-space:nowrap">Đã có bản app mới</span><button type="button" style="white-space:nowrap;border:0;border-radius:10px;background:#f59e0b;color:#2b1408;font:800 14px system-ui,sans-serif;padding:8px 14px;cursor:pointer">Tải lại</button><button type="button" aria-label="Để sau" style="border:0;background:none;color:#fff;font-size:18px;padding:4px 6px;cursor:pointer">✕</button>';
+        b.children[1].onclick = function () { location.reload(); }; b.children[2].onclick = function () { b.remove(); };
+        document.body.appendChild(b);
+      });
     })();
   </script>
   <style>
@@ -666,6 +676,8 @@
     .tc-table .tc-pct { color: #8a7767; font-size: .78rem; font-weight: 600; margin-left: 6px; }
     .metric .day-odd { display: block; margin-top: 2px; font-size: .82rem; color: var(--muted); font-weight: 600; white-space: nowrap; }
     .today-row .day-odd { display: block; text-align: right; margin-top: 1px; font-size: .78rem; line-height: 1.2; color: var(--muted); font-weight: 600; white-space: nowrap; }
+    .link-btn { border: 0; background: none; color: var(--muted); font-size: .84rem; font-weight: 600; text-decoration: underline; padding: 6px 2px; cursor: pointer; }
+    body.is-admin .logged-out-only, body.is-viewer .logged-out-only, body.is-entry .logged-out-only { display: none !important; }
     .day-col { white-space: nowrap; font-variant-numeric: tabular-nums; } .day-col .day-odd { display: inline-block; min-width: 5.9em; margin-left: 6px; text-align: left; color: var(--muted); font-size: .8rem; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
     #historyBody td.number { font-variant-numeric: tabular-nums; }
     .tc-table .tc-mo { display: block; color: #8a7767; font-size: .76rem; font-weight: 600; margin-top: 1px; }
@@ -901,6 +913,7 @@
       </div>
       <div class="form-actions">
         <button type="button" class="button button-primary" id="syncSaveButton">Đăng nhập</button>
+        <button type="button" class="link-btn logged-out-only" id="syncUrlChg" hidden>Đổi địa chỉ máy chủ</button>
         <button type="button" class="button button-secondary logged-only" id="syncRefreshButton">Làm mới ngay</button>
         <button type="button" class="button button-secondary admin-only" id="syncAllButton">Gửi toàn bộ dữ liệu</button>
         <button type="button" class="button button-secondary admin-only" id="accessOpen">Nhật ký đăng nhập</button>
@@ -912,7 +925,7 @@
       </div>
     </section>
     <button type="button" class="button button-primary" id="pwaInstall" hidden style="margin:10px 0 0;width:100%">📲 Cài app vào màn hình chờ</button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 24/11/2026-b<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 28/11/2026-a<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -4391,7 +4404,9 @@
         } catch (_) { /* dùng cấu hình mặc định */ }
         if (!sync.token) sync.role = '';
         if (!sync.url && DEFAULT_SYNC_URL) sync.url = DEFAULT_SYNC_URL;
-        if (!DEFAULT_SYNC_URL) $('syncUrlBox').hidden = false;   // chưa cài sẵn địa chỉ thì mới hiện ô nhập
+        if (!DEFAULT_SYNC_URL || sync.url !== DEFAULT_SYNC_URL) $('syncUrlBox').hidden = false;   // chưa cài sẵn hoặc đang dùng địa chỉ khác thì hiện ô nhập
+        else $('syncUrlChg').hidden = false;
+        $('syncUrlChg').addEventListener('click', () => { $('syncUrlBox').hidden = false; $('syncUrlChg').hidden = true; syncEls.url.focus(); syncEls.url.select(); });
         syncEls.url.value = sync.url; syncEls.token.value = sync.token;
         applyRole(); refreshSyncStatus();
       }

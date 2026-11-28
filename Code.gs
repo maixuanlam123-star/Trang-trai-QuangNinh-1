@@ -2,6 +2,13 @@
  * Quản lý trại gà — máy chủ dùng chung cho nhiều người.
  * © Toàn bộ bản quyền thuộc Mai Xuân Lâm.
  *
+ * CÀI ĐẶT (một lần): Google Sheet → Tiện ích mở rộng → Apps Script → dán TOÀN BỘ file này thay nội dung cũ → Lưu
+ *   → chọn hàm capQuyen → Chạy → Cho phép → Triển khai → Quản lý việc triển khai → ✏️ → Phiên bản mới → Triển khai.
+ * TỰ CẬP NHẬT: từ đó chỉ cần tải Code.gs mới lên GitHub (cùng chỗ index.html). Máy chủ tự kiểm tra GitHub
+ *   5 phút một lần; thấy SERVER_VERSION khác bản đang dán thì chạy bản trên GitHub. Không phải dán lại, không phải
+ *   Triển khai lại. Muốn áp dụng ngay: chạy hàm napLaiNgay. GitHub lỗi / bản mới lỗi → chạy bản tốt gần nhất.
+ * Tài khoản, mật khẩu, cài đặt nằm trong Script Properties – dán lại file này không mất gì.
+ *
  * Google Sheet là nơi lưu dữ liệu chung. Script này:
  *  - Phát chính ứng dụng (file Index.html) tại địa chỉ /exec để cả nhóm cùng mở một đường dẫn.
  *  - Cho app ĐỌC số liệu từ tab (để mọi máy luôn thấy số mới nhất của nhau).
@@ -39,7 +46,7 @@ const ENTRIES = {
 };
 const DEFAULT_PASS = 'admin';
 const APP_URL = 'https://maixuanlam123-star.github.io/Trang-trai-QuangNinh-1/';
-const SERVER_VERSION = '24/11/2026-a';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
+const SERVER_VERSION = '28/11/2026-a';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
 const DEFAULT_FLOCK = 38950;   // Số gà đầu kỳ mặc định khi chưa ai lưu
 
 const ROLE_KEYS = ['admin', 'mgr', 'viewer', 'entry'];
@@ -231,7 +238,7 @@ function out_(obj) {
 }
 
 // Mở địa chỉ /exec trên trình duyệt -> hiện ứng dụng. Có ?token=... -> kiểm tra kết nối.
-function doGet(e) {
+function doGetTrong_(e) {
   const params = (e && e.parameter) || {};
   if (params.token !== undefined) return handle_(params.token, { action: 'ping' });
   let page;
@@ -245,7 +252,7 @@ function doGet(e) {
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
-function doPost(e) {
+function doPostTrong_(e) {
   let body;
   try {
     body = JSON.parse(e.postData.contents);
@@ -1007,3 +1014,77 @@ function nhapSoLieuThieu() {
   });
   Logger.log('Đã điền ' + n + ' ngày.');
 }
+
+
+/* ================= TỰ NẠP BẢN MỚI TỪ GITHUB ================= */
+const GH_URL = APP_URL + 'Code.gs';   // Code.gs trên GitHub Pages
+const GH_GIAY = 300;                  // 5 phút kiểm tra GitHub một lần
+const GH_KHOA = 'ghCode';             // khoá đệm + bản tốt gần nhất (Script Properties)
+let GH_MOD_ = undefined;              // undefined: chưa xét; null: dùng chính file này; object: bản từ GitHub
+
+function ghTai_() {   // tải Code.gs từ GitHub; chỉ nhận code có handle_ và SERVER_VERSION
+  try {
+    const r = UrlFetchApp.fetch(GH_URL + '?t=' + Math.floor(Date.now() / 60000), { muteHttpExceptions: true, followRedirects: true });
+    if (r.getResponseCode() !== 200) return null;
+    const code = r.getContentText('UTF-8');
+    return /function\s+handle_\s*\(/.test(code) && /SERVER_VERSION\s*=/.test(code) ? code : null;
+  } catch (e) { return null; }
+}
+function ghVer_(code) { const m = String(code || '').match(/SERVER_VERSION\s*=\s*'([^']*)'/); return m ? m[1] : ''; }
+function ghBien_(code) {   // biên dịch thành module riêng: tên hàm bên trong không đụng file đang chạy
+  return new Function(code + '\n;return { doGetTrong_: doGetTrong_, doPostTrong_: doPostTrong_, bumpGen_: bumpGen_, capQuyenDrive: capQuyenDrive, SERVER_VERSION: SERVER_VERSION };')();
+}
+function ghCacheGet_() {
+  try { const c = CacheService.getScriptCache(), n = Number(c.get(GH_KHOA + '#n')); if (!n) return null; const keys = []; for (let i = 0; i < n; i++) keys.push(GH_KHOA + '#' + i); const m = c.getAll(keys); let s = ''; for (let i = 0; i < n; i++) { if (m[keys[i]] == null) return null; s += m[keys[i]]; } return s; } catch (e) { return null; }
+}
+function ghCachePut_(code) {   // code rỗng = "GitHub trùng bản này" (khỏi tải lại trong 5 phút)
+  try { const put = {}, size = 30000; let n = 0; for (let i = 0; i < code.length; i += size) put[GH_KHOA + '#' + (n++)] = code.slice(i, i + size); put[GH_KHOA + '#n'] = String(n || -1); CacheService.getScriptCache().putAll(put, GH_GIAY); } catch (e) { /* bỏ qua */ }
+}
+function ghCat_(code) {   // bản tốt gần nhất: mỗi phần ≤ 2.500 ký tự (dưới giới hạn 9 KB/khoá)
+  const p = PropertiesService.getScriptProperties(), old = Number(p.getProperty(GH_KHOA + '#n')) || 0, put = {}, size = 2500;
+  let n = 0; for (let i = 0; i < code.length; i += size) put[GH_KHOA + '#' + (n++)] = code.slice(i, i + size);
+  put[GH_KHOA + '#n'] = String(n); p.setProperties(put, false);
+  for (let i = n; i < old; i++) p.deleteProperty(GH_KHOA + '#' + i);
+}
+function ghDocCat_() {
+  const p = PropertiesService.getScriptProperties(), n = Number(p.getProperty(GH_KHOA + '#n')) || 0;
+  let s = ''; for (let i = 0; i < n; i++) s += p.getProperty(GH_KHOA + '#' + i) || '';
+  return n ? s : null;
+}
+// Trả về module bản GitHub nếu khác bản đang dán, hoặc null để chạy chính file này.
+function ghMod_(epTai) {
+  if (GH_MOD_ !== undefined && !epTai) return GH_MOD_;
+  let code = null;
+  if (!epTai) {
+    try { if (CacheService.getScriptCache().get(GH_KHOA + '#n') === '-1') return (GH_MOD_ = null); } catch (e) { /* bỏ qua */ }
+    code = ghCacheGet_();
+  }
+  if (!code) {
+    const moi = ghTai_();
+    if (moi && ghVer_(moi) === SERVER_VERSION) { ghCachePut_(''); return (GH_MOD_ = null); }   // GitHub = bản đang dán
+    if (moi) { try { const m = ghBien_(moi); ghCachePut_(moi); if (moi !== ghDocCat_()) ghCat_(moi); return (GH_MOD_ = m); } catch (e) { /* bản GitHub lỗi */ } }
+    code = ghDocCat_();   // GitHub lỗi: dùng bản tốt gần nhất (nếu khác bản đang dán)
+    if (!code || ghVer_(code) === SERVER_VERSION) { ghCachePut_(''); return (GH_MOD_ = null); }
+    ghCachePut_(code);
+  }
+  try { return (GH_MOD_ = ghBien_(code)); } catch (e) { return (GH_MOD_ = null); }
+}
+function doGet(e) { let m = null; try { m = ghMod_(); } catch (err) { m = null; } return m ? m.doGetTrong_(e) : doGetTrong_(e); }
+function doPost(e) { let m = null; try { m = ghMod_(); } catch (err) { m = null; } return m ? m.doPostTrong_(e) : doPostTrong_(e); }
+
+// Chạy MỘT LẦN (và khi bản mới cần thêm quyền): cấp quyền Sheet, Drive, tải từ GitHub.
+function capQuyen() {
+  if (ScriptApp.requireAllScopes) ScriptApp.requireAllScopes(ScriptApp.AuthMode.FULL);
+  SpreadsheetApp.getActiveSpreadsheet(); UrlFetchApp.getRequest(GH_URL);
+  let drive = ''; try { drive = 'OK – thư mục ' + labFolder_().getName(); } catch (e) { drive = 'CHƯA ĐƯỢC – ' + e.message; }
+  const m = ghMod_(true);
+  Logger.log('Đã cấp quyền. Lưu phiếu xét nghiệm (Drive): ' + drive);
+  Logger.log('Bản đang dán: ' + SERVER_VERSION + ' · đang chạy: ' + (m ? m.SERVER_VERSION + ' (từ GitHub)' : SERVER_VERSION));
+}
+// Tải ngay bản mới nhất từ GitHub (không chờ 5 phút).
+function napLaiNgay() {
+  try { CacheService.getScriptCache().remove(GH_KHOA + '#n'); } catch (e) { /* bỏ qua */ }
+  const m = ghMod_(true);
+  Logger.log('Đang chạy máy chủ bản ' + (m ? m.SERVER_VERSION + ' (từ GitHub)' : SERVER_VERSION + ' (bản đang dán, trùng GitHub)'));
+}
+
