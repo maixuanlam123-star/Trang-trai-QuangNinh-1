@@ -925,7 +925,7 @@
       </div>
     </section>
     <button type="button" class="button button-primary" id="pwaInstall" hidden style="margin:10px 0 0;width:100%">📲 Cài app vào màn hình chờ</button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 28/11/2026-b<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 28/11/2026-c<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -4691,7 +4691,7 @@
       loadFinCache(); loadLabCache(); loadState(); resetForm(); render(); loadSync(); restoreNav(); pullSync();
       // nút cài app (trình duyệt cho phép cài thì mới hiện)
       let pwaEvt = null;
-      window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); pwaEvt = e; $('pwaInstall').hidden = false; });
+      window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); pwaEvt = e; if (window.matchMedia('(pointer: coarse)').matches) $('pwaInstall').hidden = false; });   // chỉ gợi ý cài trên điện thoại/máy tính bảng; máy tính vẫn cài được từ biểu tượng trên thanh địa chỉ
       window.addEventListener('appinstalled', () => { pwaEvt = null; $('pwaInstall').hidden = true; showToast('Đã cài app. Từ nay hãy mở bằng icon \"Trại gà\" trên màn hình chờ.'); });
       $('pwaInstall').addEventListener('click', async () => { if (!pwaEvt) return; pwaEvt.prompt(); try { await pwaEvt.userChoice; } catch (_) { /* bỏ qua */ } pwaEvt = null; $('pwaInstall').hidden = true; });
     })();
