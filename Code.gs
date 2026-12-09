@@ -46,7 +46,7 @@ const ENTRIES = {
 };
 const DEFAULT_PASS = 'admin';
 const APP_URL = 'https://maixuanlam123-star.github.io/Trang-trai-QuangNinh-1/';
-const SERVER_VERSION = '09/12/2026-a';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
+const SERVER_VERSION = '09/12/2026-b';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
 const DEFAULT_FLOCK = 38950;   // Số gà đầu kỳ mặc định khi chưa ai lưu
 
 const ROLE_KEYS = ['admin', 'mgr', 'viewer', 'entry'];
@@ -144,7 +144,7 @@ const TZ_VN = 'Asia/Ho_Chi_Minh';
 // Đọc Google Sheet rất chậm (vài giây), nên kết quả đọc được nhớ lại ~45 giây và dùng chung cho mọi người.
 // Mỗi lần ai đó GHI (qua app) thì đổi "đời" bộ nhớ đệm -> mọi người thấy số mới ngay.
 // Nếu bạn sửa thẳng trong Google Sheet, app sẽ thấy sau tối đa ~45 giây.
-const CACHE_SECONDS = 45;
+const CACHE_SECONDS = 600;   // 10 phút: an toàn vì mọi lần ghi (qua app hoặc sửa tay trong Sheet – onEdit) đều đổi "đời" nên dữ liệu cũ không bao giờ được dùng lại
 function cacheGen_() {
   try {
     const c = CacheService.getScriptCache(); let g = c.get('gen');
@@ -174,8 +174,8 @@ function cachePut_(name, gen, obj) {
   } catch (e) { /* quá lớn hoặc lỗi: bỏ qua, lần sau đọc lại Sheet */ }
 }
 // Khối số liệu tab trứng (ngày + cột E..N) đọc từ Sheet hoặc từ bộ nhớ đệm
-function listRaw_(ss, sheet) {
-  const gen = cacheGen_(), hit = cacheGet_('listRaw', gen);
+function listRaw_(ss, sheet, fresh) {
+  const gen = cacheGen_(), hit = fresh ? null : cacheGet_('listRaw', gen);
   if (hit) return hit;
   const d = readDates_(ss, sheet);
   const block = d.count ? sheet.getRange(FIRST_ROW, COL.deaths, d.count, COL.by - COL.deaths + 1).getValues() : [];
@@ -434,9 +434,9 @@ function lastRowOf_(sheet, cols) {
 
 function finList_(ss, who, fresh) {
   const gen = cacheGen_(), hit = fresh ? null : cacheGet_('finList', gen);
-  if (hit) { hit.role = who.role; hit.today = todayVn_(); return out_(hit); }
+  if (hit) { hit.role = who.role; hit.today = todayVn_(); hit.gen = gen; return out_(hit); }
   const res = finListBuild_(ss, who);
-  if (res && res.ok) cachePut_('finList', gen, res);
+  if (res && res.ok) { res.gen = gen; cachePut_('finList', gen, res); }
   return out_(res);
 }
 function finListBuild_(ss, who) {
@@ -527,7 +527,7 @@ function labSheet_(ss, create) {
 }
 function labList_(ss, who, fresh) {
   const gen = cacheGen_(), hit = fresh ? null : cacheGet_('labList', gen);
-  if (hit) { hit.role = who.role; hit.today = todayVn_(); return out_(hit); }
+  if (hit) { hit.role = who.role; hit.today = todayVn_(); hit.gen = gen; return out_(hit); }
   const sh = labSheet_(ss, false), tz = ss.getSpreadsheetTimeZone(), labs = [];
   const n = sh ? Math.max(0, sh.getLastRow() - 1) : 0;
   if (n) {
@@ -539,7 +539,7 @@ function labList_(ss, who, fresh) {
         age: f(x[7]) || 0, vaccine: String(x[8] || ''), lastVac: dateKeyAny_(x[9], tz) || '', dpv: f(x[10]) || 0, n: f(x[11]) || 0, gmt: f(x[12]), cv: f(x[13]), pctOk: f(x[14]), dist: dist, note: String(x[16] || ''), by: String(x[17] || ''), file: String(x[18] || '') ? 1 : 0 });
     });
   }
-  const res = { ok: true, labs: labs, role: who.role, today: todayVn_() };
+  const res = { ok: true, labs: labs, role: who.role, today: todayVn_(), gen: gen };
   cachePut_('labList', gen, res);
   return out_(res);
 }
@@ -886,7 +886,8 @@ function handle_(token, body) {
     // ---- Đường nhanh (không mở Google Sheet nên rất nhanh) ----
     if (action === 'subs') {
       // Chỉ trả "số phiên bản" của hàng chờ duyệt để máy khách biết có thay đổi hay chưa
-      return out_({ ok: true, ver: PropertiesService.getScriptProperties().getProperty('subsVer') || '0', role: who.role });
+      // kèm "đời" dữ liệu (gen): máy khách thấy gen đổi mới tải lại Trang trại / Xuất hàng / Thu chi → không phải tải lại liên tục
+      return out_({ ok: true, ver: PropertiesService.getScriptProperties().getProperty('subsVer') || '0', role: who.role, gen: cacheGen_() });
     }
     if (action === 'sync' && who.role === 'entry') {
       // Người nhập liệu: chỉ đưa vào hàng chờ duyệt. Dòng trong Sheet và số gà chết được kiểm tra lại khi quản trị viên duyệt.
@@ -912,6 +913,12 @@ function handle_(token, body) {
       return out_({ ok: true, updated: accept.length, missing: [] });
     }
 
+    // 'list' của quản trị / chỉ xem: dùng nguyên kết quả đã tính (theo đời dữ liệu) → không phải mở Google Sheet
+    if (action === 'list' && who.role !== 'entry' && body.fresh !== true) {
+      const g0 = cacheGen_(), hit = cacheGet_('listOut' + who.role, g0);
+      if (hit) { hit.name = who.name; hit.today = todayVn_(); hit.serverTime = new Date().toISOString(); hit.srv = SERVER_VERSION; hit.gen = g0; return out_(hit); }
+    }
+    const listGen = action === 'list' ? cacheGen_() : '';
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sheet = ss.getSheetByName(SHEET_NAME);
     if (!sheet) return out_({ ok: false, error: 'Không thấy tab "' + SHEET_NAME + '" trong file' });
@@ -932,7 +939,7 @@ function handle_(token, body) {
       return out_({ ok: true });
     }
 
-    const dates = action === 'list' ? listRaw_(ss, sheet) : readDates_(ss, sheet);
+    const dates = action === 'list' ? listRaw_(ss, sheet, body.fresh === true) : readDates_(ss, sheet);
 
     // Đọc toàn bộ số liệu để các máy làm mới cho nhau
     if (action === 'list') {
@@ -973,7 +980,9 @@ function handle_(token, body) {
       const flock = props.getProperty('initialFlock');
       let alerts = null;
       try { alerts = JSON.parse(props.getProperty('alerts') || 'null'); } catch (err) { alerts = null; }
-      return out_({ ok: true, role: who.role, name: who.name, today: today, records: records, submissions: subs, subsVer: props.getProperty('subsVer') || '0', initialFlock: flock === null ? DEFAULT_FLOCK : Number(flock), alerts: alerts, serverTime: new Date().toISOString(), srv: SERVER_VERSION });
+      const lo = { ok: true, role: who.role, name: who.name, today: today, records: records, submissions: subs, subsVer: props.getProperty('subsVer') || '0', initialFlock: flock === null ? DEFAULT_FLOCK : Number(flock), alerts: alerts, serverTime: new Date().toISOString(), srv: SERVER_VERSION, gen: listGen };
+      cachePut_('listOut' + who.role, listGen, lo);
+      return out_(lo);
     }
 
     // Quản trị viên duyệt / từ chối số liệu do nhập liệu gửi
