@@ -809,6 +809,7 @@
     .rev-fields .rev-wide { grid-column: 1 / -1; }
     .rev-fields input { width: 100%; box-sizing: border-box; min-width: 0; }
     .alt-table .row-act button.rev { white-space: nowrap; }
+    .diag-body { font-size: .9rem; } .diag-body table { width: 100%; border-collapse: collapse; } .diag-body td { padding: 6px 4px; border-top: 1px solid #f0e2d0; vertical-align: top; } .diag-body td.ms { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; } .diag-body .slow { color: #b3261e; font-weight: 700; }
     .se-err { color: #b3261e; background: #fdecea; font-weight: 600; }
     .rev-note { margin: 10px 0 0; font-size: .84rem; color: #7a5c00; background: #fff8e1; border-radius: 10px; padding: 8px 10px; }
     .rev-note:empty { display: none; }
@@ -916,7 +917,7 @@
           <input id="syncUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off">
         </label>
         <label>Mật khẩu
-          <input id="syncToken" type="password" autocomplete="current-password" placeholder="Mật khẩu do quản trị viên cấp">
+          <input id="syncToken" type="password" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Mật khẩu do quản trị viên cấp">
         </label>
       </div>
       <div class="form-actions">
@@ -926,6 +927,7 @@
         <button type="button" class="button button-secondary admin-only" id="syncAllButton">Gửi toàn bộ dữ liệu</button>
         <button type="button" class="button button-secondary admin-only" id="accessOpen">Nhật ký đăng nhập</button>
         <button type="button" class="button button-secondary admin-only" id="usersOpen">Quản lý tài khoản</button>
+        <button type="button" class="button button-secondary admin-only" id="diagOpen">Kiểm tra máy chủ</button>
         <button type="button" class="button button-secondary logged-only" id="pwOpen">Đổi mật khẩu</button>
         <button type="button" class="button button-plain logged-only" id="logoutButton">Đăng xuất</button>
       </div>
@@ -933,7 +935,7 @@
       </div>
     </section>
     <button type="button" class="button button-primary" id="pwaInstall" hidden style="margin:10px 0 0;width:100%">📲 Cài app vào màn hình chờ</button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 09/12/2026-e<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 10/12/2026-b<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -1363,8 +1365,8 @@
         <p class="modal-sub" id="pwSub"></p>
         <div class="pw-def" id="pwDef" hidden>Bạn đang dùng mật khẩu mặc định <b>admin</b>. Hãy đặt mật khẩu mới để người khác không vào được.</div>
         <div class="sync-fields" style="grid-template-columns:1fr">
-          <label>Mật khẩu mới<input id="pwNew" type="password" autocomplete="new-password" minlength="4" required></label>
-          <label>Nhập lại mật khẩu mới<input id="pwNew2" type="password" autocomplete="new-password" minlength="4" required></label>
+          <label>Mật khẩu mới<input id="pwNew" type="password" autocomplete="new-password" minlength="6" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
+          <label>Nhập lại mật khẩu mới<input id="pwNew2" type="password" autocomplete="new-password" minlength="6" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
         </div>
         <p class="alt-note" id="pwMsg" role="status"></p>
         <div class="form-actions"><button type="submit" class="button button-primary" id="pwSave">Lưu mật khẩu</button><button type="button" class="button button-plain" id="pwCancel">Hủy</button></div>
@@ -1377,8 +1379,16 @@
         <p class="modal-sub">Mỗi người một tên và một mật khẩu riêng. Mật khẩu được mã hoá nên không xem lại được: muốn đổi thì gõ mật khẩu mới rồi bấm Lưu. Danh sách lưu trên máy chủ, dán lại Code.gs không bị mất.</p>
         <div class="us-row us-head"><span>Tên</span><span>Vai trò</span><span>Mật khẩu mới</span><span></span></div>
         <div id="usersList"></div>
-        <div class="us-row us-new" id="usersNew"><input id="unName" placeholder="Tên người mới" maxlength="40"><select id="unRole"></select><input id="unPass" type="text" placeholder="Mật khẩu (≥ 4 ký tự)" autocomplete="off"><span class="us-act"><button type="button" class="button button-primary" id="unAdd">+ Thêm</button></span></div>
+        <div class="us-row us-new" id="usersNew"><input id="unName" placeholder="Tên người mới" maxlength="40"><select id="unRole"></select><input id="unPass" type="text" placeholder="Mật khẩu (≥ 6 ký tự)" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"><span class="us-act"><button type="button" class="button button-primary" id="unAdd">+ Thêm</button></span></div>
         <p class="alt-note" id="usersMsg" role="status"></p>
+      </div>
+    </div>
+    <div class="modal modal-center" id="diagModal" hidden>
+      <div class="modal-card access-card" role="dialog" aria-modal="true" aria-labelledby="diagTitle">
+        <button type="button" class="modal-close" id="diagClose" aria-label="Đóng">✕</button>
+        <h2 id="diagTitle">Kiểm tra máy chủ</h2>
+        <p class="modal-sub">Đo thời gian từng bước trên máy chủ Google. Nếu app chậm, chụp màn hình cửa sổ này gửi người hỗ trợ.</p>
+        <div id="diagBody" class="diag-body"></div>
       </div>
     </div>
     <div class="modal modal-center" id="accessModal" hidden>
@@ -4465,7 +4475,7 @@
       // Kiểm tra nhẹ mỗi vài giây: chỉ hỏi "số phiên bản" của hàng chờ duyệt; có thay đổi mới tải lại số liệu
       // MỘT vòng hỏi nhẹ duy nhất (không mở Google Sheet): hỏi "đời dữ liệu" + hàng chờ duyệt; chỉ khi có thay đổi mới tải số liệu.
       // Đang xem: 10 giây/lần (nhập liệu 20 giây); app ẩn: quản trị 60 giây/lần (để báo số liệu chờ duyệt), người khác không hỏi.
-      let quickBusy = false, lastQuick = 0, lastFull = 0;
+      let quickBusy = false, lastQuick = 0, lastFull = 0, listFailN = 0, listFailAt = 0;
       async function quickPoll(now) {
         if (quickBusy || sync.def || !sync.role || !syncReady() || pulling || syncing || apvBusy) return;   // yêu cầu trước chưa xong thì không gửi chồng
         const hidden = document.visibilityState === 'hidden';
@@ -4477,7 +4487,8 @@
           const res = await callScript({ action: 'subs' });
           const g = res && res.gen !== undefined ? String(res.gen) : '', old = !g && Date.now() - lastFull > 45000;   // máy chủ cũ chưa có gen: 45 giây tải 1 lần như trước
           if (g) srvGen = g;
-          if ((res && res.ver !== undefined && String(res.ver) !== subsVer) || (g && g !== listGen) || old) { lastFull = Date.now(); await pullSync(); if (old) { finGen = ''; labGen = ''; } }
+          const waitList = listFailN && Date.now() - listFailAt < Math.min(300000, 30000 * Math.pow(2, listFailN - 1));   // vừa lỗi: chờ 30 giây, 1, 2, 4… tối đa 5 phút
+          if (!waitList && ((res && res.ver !== undefined && String(res.ver) !== subsVer) || (g && g !== listGen) || old)) { lastFull = Date.now(); await pullSync(); if (old) { finGen = ''; labGen = ''; } }
           if (!hidden) freshen();
         } catch (error) { if (isAuthError(error)) forceLogout('Mật khẩu không còn hiệu lực. Hãy đăng nhập lại.'); }
         finally { quickBusy = false; }
@@ -4663,7 +4674,8 @@
           if (sync.flockPending) await flushFlock();
           const stamp = changeStamp; const subsSig = JSON.stringify(subs);
           const data = await callScript(fresh ? { action: 'list', fresh: true } : { action: 'list' });
-          if (data.gen) listGen = String(data.gen);
+          if (data.gen && !data.stale) listGen = String(data.gen);   // bản gần nhất (máy chủ bận) thì lần sau vẫn tải lại
+          listFailN = 0;
           if (!Array.isArray(data.records)) throw new Error('Script trên Google chưa phải bản mới nhất. Hãy dán lại Code.gs và triển khai phiên bản mới');
           if (data.role && data.role !== sync.role) { sync.role = data.role; sync.name = data.name || sync.name; applyRole(); }
           if (data.today) { sync.today = String(data.today); if (isEntry()) els.date.max = sync.today; }
@@ -4700,6 +4712,7 @@
           if (sync.flockPending) await flushFlock();
         } catch (error) {
           if (isAuthError(error)) { forceLogout('Mật khẩu không còn hiệu lực hoặc đã bị thu hồi. Hãy đăng nhập lại.'); return; }
+          listFailN++; listFailAt = Date.now();
           setSyncStatus('Chưa làm mới được', 'error');
           setSyncMessage(`Không làm mới được: ${error.message}`, true);
         } finally { pulling = false; }
@@ -4722,7 +4735,7 @@
       });
       let usersData = [];
       function usersRender() {
-        $('usersList').innerHTML = usersData.map(u => `<div class="us-row" data-uid="${escapeHtml(u.id)}"><input data-uf="name" value="${escapeHtml(u.name)}" maxlength="40" aria-label="Tên">${''}<select data-uf="role" aria-label="Vai trò"${u.me ? ' disabled title="Không tự đổi vai trò của chính mình"' : ''}>${roleSel(u.role)}</select><input data-uf="pass" type="text" placeholder="${u.def ? 'đang là admin – nên đổi' : 'để trống = giữ nguyên'}" autocomplete="off" aria-label="Mật khẩu mới"><span class="us-act"><button type="button" class="button button-secondary" data-us="save">Lưu</button>${u.me ? '<span class="us-tag">Bạn</span>' : `<button type="button" class="button button-plain" data-us="del">Xoá</button>`}</span></div>`).join('') || '<p class="alt-note">Chưa có tài khoản.</p>';
+        $('usersList').innerHTML = usersData.map(u => `<div class="us-row" data-uid="${escapeHtml(u.id)}"><input data-uf="name" value="${escapeHtml(u.name)}" maxlength="40" aria-label="Tên">${''}<select data-uf="role" aria-label="Vai trò"${u.me ? ' disabled title="Không tự đổi vai trò của chính mình"' : ''}>${roleSel(u.role)}</select><input data-uf="pass" type="text" placeholder="${u.def ? 'đang là admin – nên đổi' : 'để trống = giữ nguyên'}" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" aria-label="Mật khẩu mới"><span class="us-act"><button type="button" class="button button-secondary" data-us="save">Lưu</button>${u.me ? '<span class="us-tag">Bạn</span>' : `<button type="button" class="button button-plain" data-us="del">Xoá</button>`}</span></div>`).join('') || '<p class="alt-note">Chưa có tài khoản.</p>';
       }
       async function usersCall(payload, okText) {
         altMsg($('usersMsg'), 'Đang lưu…');
@@ -4737,16 +4750,33 @@
         const id = row.dataset.uid, u = usersData.find(x => x.id === id); if (!u) return;
         if (b.dataset.us === 'del') { if (!window.confirm('Xoá tài khoản "' + u.name + '"? Người này sẽ không đăng nhập được nữa.')) return; await usersCall({ action: 'userDel', id }, 'Đã xoá tài khoản ' + u.name + '.'); return; }
         const v = f => row.querySelector(`[data-uf="${f}"]`).value.trim(), pass = v('pass');
-        const r = await usersCall({ action: 'userSave', user: { id, name: v('name'), role: u.me ? u.role : v('role'), pass } }, 'Đã lưu ' + v('name') + (pass ? ' (đã đặt mật khẩu mới)' : '') + '.');
+        if (pass && pass.length < 6) { altMsg($('usersMsg'), 'Mật khẩu phải có ít nhất 6 ký tự.', true); return; }
+        const r = await usersCall({ action: 'userSave', user: { id, name: v('name'), role: u.me ? u.role : v('role'), pass } }, 'Đã lưu ' + v('name') + (pass ? ' – mật khẩu mới: «' + pass + '» (phân biệt chữ HOA / thường)' : '') + '.');
         if (r && u.me) { sync.name = v('name'); if (pass) { sync.token = pass; sync.def = false; syncEls.token.value = pass; } saveSync(); refreshSyncStatus(); }
       });
       $('unAdd').addEventListener('click', async () => {
-        const name = $('unName').value.trim(), pass = $('unPass').value;
+        const name = $('unName').value.trim(), pass = $('unPass').value.trim();
         if (!name || !pass) { altMsg($('usersMsg'), 'Nhập tên và mật khẩu cho người mới.', true); return; }
-        const r = await usersCall({ action: 'userSave', user: { name, role: $('unRole').value, pass } }, 'Đã thêm ' + name + '. Gửi mật khẩu cho người đó để đăng nhập.');
+        if (pass.length < 6) { altMsg($('usersMsg'), 'Mật khẩu phải có ít nhất 6 ký tự.', true); return; }
+        const r = await usersCall({ action: 'userSave', user: { name, role: $('unRole').value, pass } }, 'Đã thêm ' + name + ' – mật khẩu: «' + pass + '» (phân biệt chữ HOA / thường). Gửi mật khẩu này cho người đó.');
         if (r) { $('unName').value = ''; $('unPass').value = ''; }
       });
       document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (!$('pwModal').hidden) pwClose(); if (!$('usersModal').hidden) $('usersModal').hidden = true; });
+      // ----- Kiểm tra máy chủ (quản trị): đo từng bước, đo cả thời gian mạng -----
+      $('diagOpen').addEventListener('click', async () => {
+        $('diagModal').hidden = false; setMenu(false); const box = $('diagBody'); box.innerHTML = '<p class="alt-note">Đang đo… (có thể mất tới 1 phút nếu máy chủ đang chậm)</p>';
+        const t0 = Date.now(), rows = [];
+        try {
+          const r = await callScript({ action: 'diag' }), all = Date.now() - t0;
+          rows.push(['Tổng thời gian (mạng + máy chủ)', all, r.srv ? 'Máy chủ ' + r.srv : '']);
+          (r.steps || []).forEach(x => rows.push([x.b, x.ms, x.v]));
+          const t1 = Date.now(); let lv = ''; try { const l = await callScript({ action: 'list' }); lv = (l.records || []).length + ' ngày' + (l.stale ? ' · bản gần nhất (máy chủ đang bận)' : '') + (l.ms !== undefined ? ' · máy chủ xử lý ' + l.ms + ' ms' : ''); } catch (e) { lv = 'LỖI: ' + e.message; }
+          rows.push(['Tải sổ Trang trại như app', Date.now() - t1, lv]);
+        } catch (e) { rows.push(['Gọi máy chủ', Date.now() - t0, 'LỖI: ' + (e && e.message || e)]); }
+        box.innerHTML = '<table>' + rows.map(([b, ms, v]) => `<tr><td>${escapeHtml(b)}<br><small>${escapeHtml(String(v || ''))}</small></td><td class="ms ${ms > 5000 ? 'slow' : ''}">${(ms / 1000).toFixed(1).replace('.', ',')} giây</td></tr>`).join('') + '</table>';
+      });
+      $('diagClose').addEventListener('click', () => { $('diagModal').hidden = true; });
+      $('diagModal').addEventListener('click', e => { if (e.target === $('diagModal')) $('diagModal').hidden = true; });
       let loginSeq = 0;
       syncEls.login.addEventListener('click', async () => {
         if (syncEls.login.disabled) return;   // đang đăng nhập: bấm thêm không gửi lần nữa

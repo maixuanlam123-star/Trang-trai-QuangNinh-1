@@ -46,7 +46,7 @@ const ENTRIES = {
 };
 const DEFAULT_PASS = 'admin';
 const APP_URL = 'https://maixuanlam123-star.github.io/Trang-trai-QuangNinh-1/';
-const SERVER_VERSION = '09/12/2026-b';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
+const SERVER_VERSION = '10/12/2026-b';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
 const DEFAULT_FLOCK = 38950;   // Số gà đầu kỳ mặc định khi chưa ai lưu
 
 const ROLE_KEYS = ['admin', 'mgr', 'viewer', 'entry'];
@@ -85,9 +85,21 @@ function roleOf_(token) {
   const t = String(token || '');
   if (!t) return null;
   const list = usersLoad_();
+  const who = function (u) { return { role: u.role === 'mgr' ? 'admin' : u.role, mgr: u.role === 'mgr', name: u.name, id: u.id, def: !!u.def }; };
   for (let i = 0; i < list.length; i++) {
     const u = list[i];
-    if (u.hash === passHash_(u.salt, t)) return { role: u.role === 'mgr' ? 'admin' : u.role, mgr: u.role === 'mgr', name: u.name, id: u.id, def: !!u.def };
+    if (u.hash === passHash_(u.salt, t)) return who(u);
+  }
+  // Mật khẩu tạo trên iPad/iPhone trước bản 10/12: bàn phím tự viết HOA chữ đầu hoặc thêm DẤU CÁCH cuối khi lưu,
+  // còn lúc đăng nhập thì không → không khớp. Thử thêm các dạng đó (chỉ khi gõ đúng y hệt không khớp tài khoản nào).
+  const cap = t.charAt(0).toUpperCase() + t.slice(1), variants = [t + ' ', cap, cap + ' ', ' ' + t].filter(function (x, k, a) { return x !== t && a.indexOf(x) === k; });
+  for (let i = 0; i < list.length; i++) {
+    const u = list[i];
+    for (let k = 0; k < variants.length; k++) {
+      if (u.hash === passHash_(u.salt, variants[k])) {
+        return who(u);
+      }
+    }
   }
   return null;
 }
@@ -98,7 +110,7 @@ function usersAct_(who, action, body) {
   const used = function (pw, exceptId) { return list.some(function (u) { return u.id !== exceptId && u.hash === passHash_(u.salt, pw); }); };
   const view = function () { return list.map(function (u) { return { id: u.id, name: u.name, role: u.role, def: !!u.def, me: u.id === who.id }; }); };
   if (action === 'passChange') {
-    const me = list.find(function (u) { return u.id === who.id; }), pw = String(body.pass || '');
+    const me = list.find(function (u) { return u.id === who.id; }), pw = String(body.pass || '').trim();
     if (!me) return reject_('không thấy tài khoản.');
     const e = passOk(pw); if (e) return reject_(e);
     if (pw === DEFAULT_PASS) return reject_('hãy chọn mật khẩu khác "' + DEFAULT_PASS + '".');
@@ -109,7 +121,7 @@ function usersAct_(who, action, body) {
   if (who.role !== 'admin' || who.mgr) return out_({ ok: false, error: 'Chỉ quản trị viên mới quản lý được tài khoản.' });
   if (action === 'usersList') return out_({ ok: true, users: view() });
   if (action === 'userSave') {
-    const u = body.user || {}, name = clean(u.name), role = ROLE_KEYS.indexOf(u.role) >= 0 ? u.role : '', pw = String(u.pass || '');
+    const u = body.user || {}, name = clean(u.name), role = ROLE_KEYS.indexOf(u.role) >= 0 ? u.role : '', pw = String(u.pass || '').trim();
     if (!name) return reject_('chưa nhập tên.');
     if (!role) return reject_('vai trò không hợp lệ.');
     const cur = u.id ? list.find(function (x) { return x.id === u.id; }) : null;
@@ -165,21 +177,28 @@ function cacheGet_(name, gen) {
     return JSON.parse(text);
   } catch (e) { return null; }
 }
-function cachePut_(name, gen, obj) {
+function cachePut_(name, gen, obj, ttl) {
   try {
     const text = JSON.stringify(obj), k = name + gen, put = {}, size = 30000; let n = 0;
     for (let i = 0; i < text.length; i += size) put[k + '#' + (n++)] = text.slice(i, i + size);
     put[k + '#n'] = String(n);
-    CacheService.getScriptCache().putAll(put, CACHE_SECONDS);
+    CacheService.getScriptCache().putAll(put, ttl || CACHE_SECONDS);
   } catch (e) { /* quá lớn hoặc lỗi: bỏ qua, lần sau đọc lại Sheet */ }
 }
 // Khối số liệu tab trứng (ngày + cột E..N) đọc từ Sheet hoặc từ bộ nhớ đệm
 function listRaw_(ss, sheet, fresh) {
   const gen = cacheGen_(), hit = fresh ? null : cacheGet_('listRaw', gen);
   if (hit) return hit;
-  const d = readDates_(ss, sheet);
-  const block = d.count ? sheet.getRange(FIRST_ROW, COL.deaths, d.count, COL.by - COL.deaths + 1).getValues() : [];
-  const raw = { count: d.count, keys: d.keys, block: block };
+  // MỘT lần đọc cột A..N (trước đây 3 lần: giá trị A, chữ hiển thị A, khối E..N) – mỗi lần đọc Google Sheet mất vài trăm ms tới vài giây
+  const count = Math.max(0, sheet.getLastRow() - FIRST_ROW + 1);
+  const all = count ? sheet.getRange(FIRST_ROW, 1, count, COL.by).getValues() : [];
+  const colA = all.map(function (r) { return r[0]; });
+  const needDisp = colA.some(function (v) { return !(v instanceof Date) && typeof v !== 'number' && v !== '' && v !== null; });
+  const disp = needDisp ? sheet.getRange(FIRST_ROW, 1, count, 1).getDisplayValues() : null;
+  const tz = pickTz_(ss, colA);
+  const keys = colA.map(function (v, i) { return keyOf_(v, disp ? disp[i][0] : '', tz); });
+  const block = all.map(function (r) { return r.slice(COL.deaths - 1, COL.by); });
+  const raw = { count: count, keys: keys, block: block };
   cachePut_('listRaw', gen, raw);
   return raw;
 }
@@ -798,6 +817,30 @@ function finRowMoved_(sheet, row, cols, old, ss) {
   return sameDate && sameText && sameAmt ? '' : 'dòng này trong Sheet đã thay đổi (có thể do chèn/sắp xếp dòng hoặc người khác vừa sửa). App đã tải lại số liệu, hãy mở lại khoản cần sửa.';
 }
 
+// Kiểm tra máy chủ (Menu → Đăng nhập → "Kiểm tra máy chủ", chỉ quản trị): đo từng bước để biết chỗ nào chậm
+function diag_(who) {
+  if (who.role !== 'admin') return out_({ ok: false, error: 'Chỉ quản trị / quản lý mới kiểm tra được máy chủ.' });
+  const t = [], mark = function (name, f) { const a = Date.now(); let v = ''; try { v = f(); } catch (e) { v = 'LỖI: ' + (e && e.message || e); } t.push({ b: name, ms: Date.now() - a, v: v }); return v; };
+  mark('Bắt đầu xử lý (sau khi nạp code + kiểm tra mật khẩu)', function () { return (Date.now() - T0_) + ' ms'; });
+  const ss = mark('Mở Google Sheet', function () { return SpreadsheetApp.getActiveSpreadsheet(); });
+  if (ss && ss.getSheets) {
+    t[t.length - 1].v = 'OK';
+    mark('Các tab (số dòng có dữ liệu / tổng số dòng)', function () { return ss.getSheets().map(function (sh) { return sh.getName() + ': ' + sh.getLastRow() + '/' + sh.getMaxRows() + ' dòng, ' + sh.getLastColumn() + ' cột'; }).join(' · '); });
+    const sh = ss.getSheetByName(SHEET_NAME);
+    if (sh) {
+      const n = Math.max(0, sh.getLastRow() - FIRST_ROW + 1);
+      mark('Đọc tab Trang trại (cột A..N, ' + n + ' dòng)', function () { return n ? sh.getRange(FIRST_ROW, 1, n, COL.by).getValues().length + ' dòng' : 'trống'; });
+      mark('Dựng sổ Trang trại (không dùng bộ nhớ đệm)', function () { const r = listRaw_(ss, sh, true); return r.count + ' dòng, ' + r.keys.filter(Boolean).length + ' ngày'; });
+    }
+    const fs = ss.getSheetByName(SHEET_FIN);
+    if (fs) mark('Đọc tab Thu chi', function () { return fs.getRange(FIRST_ROW, 1, Math.max(1, fs.getLastRow() - FIRST_ROW + 1), 12).getValues().length + ' dòng'; });
+  }
+  mark('Script Properties', function () { const p = PropertiesService.getScriptProperties().getProperties(), k = Object.keys(p); return k.length + ' khoá, ' + Math.round(k.reduce(function (a, x) { return a + x.length + String(p[x]).length; }, 0) / 1024) + ' KB / 500 KB'; });
+  mark('Bộ nhớ đệm', function () { const c = CacheService.getScriptCache(); return 'gen ' + c.get('gen') + (c.get('listBusy') ? ' · đang dựng sổ Trang trại' : '') + (cacheGet_('listLastadmin', '') ? ' · có bản Trang trại gần nhất' : ' · CHƯA có bản Trang trại nào'); });
+  mark('Số lần nhập sai mật khẩu (15 phút)', function () { return String(CacheService.getScriptCache().get('fail:*') || 0); });
+  return out_({ ok: true, srv: SERVER_VERSION, total: Date.now() - T0_, steps: t });
+}
+
 // ===== Nhật ký đăng nhập (chỉ quản trị xem được trong app; nằm ở tab "NHẬT KÝ ĐĂNG NHẬP") =====
 const ACCESS_SHEET = 'NHẬT KÝ ĐĂNG NHẬP';
 const ROLE_VN = { admin: 'Quản trị', viewer: 'Chỉ xem', entry: 'Nhập liệu' };
@@ -847,9 +890,12 @@ function opPut_(id, obj) { if (!id || !obj || !obj.ok) return; try { const t = J
 // Tài khoản còn mật khẩu tạm ("admin" lần đầu, hoặc mật khẩu tạm của datLaiMatKhau): chỉ được đăng nhập và đổi mật khẩu
 const DEF_ALLOWED = { login: 1, ping: 1, passChange: 1, subs: 1 };
 
+let T0_ = 0;
 function handle_(token, body) {
+  T0_ = Date.now();
   if (failCount_(body) >= FAIL_MAX) return out_({ ok: false, error: 'Máy này nhập sai mật khẩu quá nhiều lần. Hãy thử lại sau 15 phút.' });
   const who = roleOf_(token);
+  if (who && body && body.action === 'login') { try { CacheService.getScriptCache().remove(failKey_(body)); } catch (e) { /* bỏ qua */ } }
   if (!who) { failAdd_(body); if (body && body.action === 'login') logAccess_(null, 'Đăng nhập sai mã', body, 300); return out_({ ok: false, error: 'Sai mã bảo mật' }); }
 
   const action = body.action || 'sync';
@@ -916,7 +962,20 @@ function handle_(token, body) {
     // 'list' của quản trị / chỉ xem: dùng nguyên kết quả đã tính (theo đời dữ liệu) → không phải mở Google Sheet
     if (action === 'list' && who.role !== 'entry' && body.fresh !== true) {
       const g0 = cacheGen_(), hit = cacheGet_('listOut' + who.role, g0);
-      if (hit) { hit.name = who.name; hit.today = todayVn_(); hit.serverTime = new Date().toISOString(); hit.srv = SERVER_VERSION; hit.gen = g0; return out_(hit); }
+      if (hit) { hit.name = who.name; hit.today = todayVn_(); hit.serverTime = new Date().toISOString(); hit.srv = SERVER_VERSION; hit.gen = g0; hit.ms = Date.now() - T0_; return out_(hit); }
+    }
+    if (action === 'ping' || action === 'login') return out_({ ok: true, sheet: SHEET_NAME, role: who.role, mgr: !!who.mgr, name: who.name, def: !!who.def, today: todayVn_(), srv: SERVER_VERSION });   // không mở Google Sheet → đăng nhập nhanh
+    if (action === 'diag') return diag_(who);
+    let listBusy = false;
+    if (action === 'list' && who.role !== 'entry' && body.fresh !== true) {
+      // Đang có máy khác dựng sổ Trang trại (đọc Sheet): trả ngay bản gần nhất thay vì cùng đọc Sheet → không dồn hàng làm Google chậm
+      try {
+        const c = CacheService.getScriptCache();
+        if (c.get('listBusy')) {
+          const last = cacheGet_('listLast' + who.role, '');
+          if (last) { last.name = who.name; last.today = todayVn_(); last.srv = SERVER_VERSION; last.stale = 1; last.ms = Date.now() - T0_; return out_(last); }
+        } else { c.put('listBusy', '1', 90); listBusy = true; }
+      } catch (e) { /* không có bộ nhớ đệm: cứ đọc Sheet */ }
     }
     const listGen = action === 'list' ? cacheGen_() : '';
     const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -981,7 +1040,10 @@ function handle_(token, body) {
       let alerts = null;
       try { alerts = JSON.parse(props.getProperty('alerts') || 'null'); } catch (err) { alerts = null; }
       const lo = { ok: true, role: who.role, name: who.name, today: today, records: records, submissions: subs, subsVer: props.getProperty('subsVer') || '0', initialFlock: flock === null ? DEFAULT_FLOCK : Number(flock), alerts: alerts, serverTime: new Date().toISOString(), srv: SERVER_VERSION, gen: listGen };
+      lo.ms = Date.now() - T0_;
       cachePut_('listOut' + who.role, listGen, lo);
+      cachePut_('listLast' + who.role, '', lo, 21600);   // bản gần nhất (6 giờ) để trả ngay khi máy chủ đang bận
+      if (listBusy) { try { CacheService.getScriptCache().remove('listBusy'); } catch (e) { /* tự hết sau 90 giây */ } }
       return out_(lo);
     }
 
