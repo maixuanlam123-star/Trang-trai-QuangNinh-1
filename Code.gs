@@ -46,7 +46,7 @@ const ENTRIES = {
 };
 const DEFAULT_PASS = 'admin';
 const APP_URL = 'https://maixuanlam123-star.github.io/Trang-trai-QuangNinh-1/';
-const SERVER_VERSION = '10/12/2026-b';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
+const SERVER_VERSION = '10/12/2026-c';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
 const DEFAULT_FLOCK = 38950;   // Số gà đầu kỳ mặc định khi chưa ai lưu
 
 const ROLE_KEYS = ['admin', 'mgr', 'viewer', 'entry'];
@@ -822,6 +822,7 @@ function diag_(who) {
   if (who.role !== 'admin') return out_({ ok: false, error: 'Chỉ quản trị / quản lý mới kiểm tra được máy chủ.' });
   const t = [], mark = function (name, f) { const a = Date.now(); let v = ''; try { v = f(); } catch (e) { v = 'LỖI: ' + (e && e.message || e); } t.push({ b: name, ms: Date.now() - a, v: v }); return v; };
   mark('Bắt đầu xử lý (sau khi nạp code + kiểm tra mật khẩu)', function () { return (Date.now() - T0_) + ' ms'; });
+  mark('Ghi nhật ký đăng nhập đang chờ', function () { const n = accRead_(PropertiesService.getScriptProperties()).length; accFlush_(); return n + ' dòng'; });
   const ss = mark('Mở Google Sheet', function () { return SpreadsheetApp.getActiveSpreadsheet(); });
   if (ss && ss.getSheets) {
     t[t.length - 1].v = 'OK';
@@ -839,6 +840,32 @@ function diag_(who) {
   mark('Bộ nhớ đệm', function () { const c = CacheService.getScriptCache(); return 'gen ' + c.get('gen') + (c.get('listBusy') ? ' · đang dựng sổ Trang trại' : '') + (cacheGet_('listLastadmin', '') ? ' · có bản Trang trại gần nhất' : ' · CHƯA có bản Trang trại nào'); });
   mark('Số lần nhập sai mật khẩu (15 phút)', function () { return String(CacheService.getScriptCache().get('fail:*') || 0); });
   return out_({ ok: true, srv: SERVER_VERSION, total: Date.now() - T0_, steps: t });
+}
+
+// Nhật ký đăng nhập ghi theo LÔ: mỗi lần đăng nhập chỉ thêm vào hàng đợi (Script Properties, khoá DocumentLock riêng
+// nên không phải chờ các thao tác ghi số liệu) → đăng nhập KHÔNG phải mở Google Sheet. Đủ 15 dòng, hoặc khi quản trị mở
+// Nhật ký đăng nhập / Kiểm tra máy chủ / khi máy chủ đọc Sheet để dựng sổ, thì ghi cả lô vào tab bằng MỘT lệnh.
+const ACC_Q = 'accQ';
+function accLock_() { try { const l = LockService.getDocumentLock && LockService.getDocumentLock(); return l && l.tryLock(3000) ? l : null; } catch (e) { return null; } }
+function accRead_(p) { try { const q = JSON.parse(p.getProperty(ACC_Q) || '[]'); return Array.isArray(q) ? q : []; } catch (e) { return []; } }
+function accWrite_(rows) {
+  if (!rows || !rows.length) return;
+  const sh = accessSheet_(SpreadsheetApp.getActiveSpreadsheet());
+  sh.getRange(sh.getLastRow() + 1, 1, rows.length, 6).setValues(rows);
+  if (sh.getLastRow() > 3000) sh.deleteRows(2, 1000);   // giữ tối đa ~2000 dòng gần nhất
+}
+function accQueue_(row) {
+  const lk = accLock_(); if (!lk) return false;
+  try {
+    const p = PropertiesService.getScriptProperties(), q = accRead_(p); q.push(row);
+    if (q.length >= 15 || JSON.stringify(q).length > 7000) { try { accWrite_(q); p.deleteProperty(ACC_Q); return true; } catch (e) { /* ghi lô lỗi: giữ lại trong hàng đợi */ } }
+    p.setProperty(ACC_Q, JSON.stringify(q.slice(-60)));
+    return true;
+  } catch (e) { return false; } finally { lk.releaseLock(); }
+}
+function accFlush_() {
+  const lk = accLock_(); if (!lk) return;
+  try { const p = PropertiesService.getScriptProperties(), q = accRead_(p); if (q.length) { accWrite_(q); p.deleteProperty(ACC_Q); } } catch (e) { /* lần sau ghi */ } finally { lk.releaseLock(); }
 }
 
 // ===== Nhật ký đăng nhập (chỉ quản trị xem được trong app; nằm ở tab "NHẬT KÝ ĐĂNG NHẬP") =====
@@ -865,9 +892,8 @@ function logAccess_(who, kind, body, throttleSec) {
         c.put(k, '1', throttleSec);
       } catch (e) { /* không dùng được bộ nhớ đệm thì cứ ghi */ }
     }
-    const sh = accessSheet_(SpreadsheetApp.getActiveSpreadsheet());
-    sh.appendRow([Utilities.formatDate(new Date(), TZ_VN, 'dd/MM/yyyy HH:mm:ss'), who ? lit_(who.name) : '(không rõ)', who ? (who.mgr ? 'Quản lý' : (ROLE_VN[who.role] || '')) : '', kind, dev, did]);
-    if (sh.getLastRow() > 3000) sh.deleteRows(2, 1000);   // giữ tối đa ~2000 dòng gần nhất
+    const row = [Utilities.formatDate(new Date(), TZ_VN, 'dd/MM/yyyy HH:mm:ss'), who ? lit_(who.name) : '(không rõ)', who ? (who.mgr ? 'Quản lý' : (ROLE_VN[who.role] || '')) : '', kind, dev, did];
+    if (!accQueue_(row)) accWrite_([row]);   // không xếp hàng được thì ghi thẳng như trước
     if (kind === 'Đăng nhập' && who) { try { CacheService.getScriptCache().put('acc:' + who.name + ':' + did + ':Truy cập', '1', 1800); } catch (e) { /* bỏ qua */ } }   // vừa đăng nhập thì chưa ghi thêm 'Truy cập'
   } catch (e) { /* ghi nhật ký lỗi thì bỏ qua, không được làm hỏng đăng nhập */ }
 }
@@ -912,6 +938,7 @@ function handle_(token, body) {
   if (action === 'sync' && who.role === 'viewer') return out_({ ok: false, error: 'Bạn chỉ có quyền xem, không được sửa hoặc xóa số liệu' });
   if (action === 'accessLog') {   // chỉ quản trị viên
     if (who.role !== 'admin' || who.mgr) return out_({ ok: false, error: 'Chỉ quản trị viên mới xem được nhật ký đăng nhập.' });
+    accFlush_();
     const sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(ACCESS_SHEET), last = sh ? sh.getLastRow() : 0;
     if (last < 2) return out_({ ok: true, rows: [] });
     const take = Math.min(last - 1, 500), vals = sh.getRange(last - take + 1, 1, take, 5).getDisplayValues().reverse();
@@ -978,6 +1005,7 @@ function handle_(token, body) {
       } catch (e) { /* không có bộ nhớ đệm: cứ đọc Sheet */ }
     }
     const listGen = action === 'list' ? cacheGen_() : '';
+    if (action === 'list') accFlush_();
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sheet = ss.getSheetByName(SHEET_NAME);
     if (!sheet) return out_({ ok: false, error: 'Không thấy tab "' + SHEET_NAME + '" trong file' });
