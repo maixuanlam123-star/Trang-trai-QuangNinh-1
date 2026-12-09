@@ -46,7 +46,7 @@ const ENTRIES = {
 };
 const DEFAULT_PASS = 'admin';
 const APP_URL = 'https://maixuanlam123-star.github.io/Trang-trai-QuangNinh-1/';
-const SERVER_VERSION = '28/11/2026-d';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
+const SERVER_VERSION = '09/12/2026-a';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
 const DEFAULT_FLOCK = 38950;   // Số gà đầu kỳ mặc định khi chưa ai lưu
 
 const ROLE_KEYS = ['admin', 'mgr', 'viewer', 'entry'];
@@ -59,8 +59,11 @@ let usersMemo_ = null;
 function usersLoad_() {
   if (usersMemo_) return usersMemo_;
   const p = PropertiesService.getScriptProperties();
-  let list = null;
-  try { list = JSON.parse(p.getProperty('users') || 'null'); } catch (e) { list = null; }
+  let list = null; const rawUsers = p.getProperty('users');
+  try { list = JSON.parse(rawUsers || 'null'); } catch (e) { list = null; }
+  // Danh sách tài khoản bị hỏng: KHÔNG tự tạo lại admin/admin (ai cũng biết mật khẩu này). Không ai đăng nhập được
+  // cho tới khi chủ trại chạy hàm datLaiMatKhau trong Apps Script.
+  if (rawUsers && rawUsers !== '[]' && !Array.isArray(list)) { usersMemo_ = []; return usersMemo_; }
   if (!Array.isArray(list) || !list.length) {   // lần đầu: lấy từ 4 khối mã trong code (bỏ mã mẫu), thiếu quản trị thì tạo admin/admin
     list = [];
     const seen = {};
@@ -91,7 +94,7 @@ function roleOf_(token) {
 // Quản lý tài khoản (chỉ Quản trị, không phải Quản lý) + tự đổi mật khẩu (mọi người)
 function usersAct_(who, action, body) {
   const list = usersLoad_().slice(), clean = function (v) { return cleanText_(v, 40); };
-  const passOk = function (pw) { pw = String(pw || ''); if (pw.length < 4) return 'mật khẩu phải có ít nhất 4 ký tự.'; if (pw.length > 64) return 'mật khẩu quá dài.'; return ''; };
+  const passOk = function (pw) { pw = String(pw || ''); if (pw.length < 6) return 'mật khẩu phải có ít nhất 6 ký tự.'; if (pw.length > 64) return 'mật khẩu quá dài.'; return ''; };
   const used = function (pw, exceptId) { return list.some(function (u) { return u.id !== exceptId && u.hash === passHash_(u.salt, pw); }); };
   const view = function () { return list.map(function (u) { return { id: u.id, name: u.name, role: u.role, def: !!u.def, me: u.id === who.id }; }); };
   if (action === 'passChange') {
@@ -227,13 +230,14 @@ function writeEntryRow_(sheet, row, r, by) {
   if (!String(sheet.getRange(2, COL.by).getValue() || '').trim()) sheet.getRange(2, COL.by).setValue('Người nhập');
   if (!String(sheet.getRange(2, COL.notes).getValue() || '').trim()) sheet.getRange(2, COL.notes).setValue('Ghi chú');
   sheet.getRange(row, COL.deaths, 1, 4).setValues([[Math.floor(Number(r.deaths)), Math.floor(Number(r.whiteEggs)), Math.floor(Number(r.redEggs)) || '', Math.floor(Number(r.brokenEggs)) || '']]);
-  sheet.getRange(row, COL.notes).setValue(String(r.notes || '').slice(0, 240));
-  sheet.getRange(row, COL.by).setValue(by);
+  sheet.getRange(row, COL.notes).setValue(lit_(String(r.notes || '').slice(0, 240)));
+  sheet.getRange(row, COL.by).setValue(lit_(by));
   SpreadsheetApp.flush();
 }
 function reject_(message) { return out_({ ok: false, error: 'Không được lưu: ' + message }); }
 
 function out_(obj) {
+  lastOut_ = obj;
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -254,12 +258,16 @@ function doGetTrong_(e) {
 
 function doPostTrong_(e) {
   let body;
+  const raw = e && e.postData ? String(e.postData.contents || '') : '';
+  if (!raw || raw.length > 40e6) return out_({ ok: false, error: 'Dữ liệu gửi lên không hợp lệ' });
   try {
-    body = JSON.parse(e.postData.contents);
+    body = JSON.parse(raw);
   } catch (err) {
     return out_({ ok: false, error: 'Dữ liệu gửi lên không hợp lệ' });
   }
-  return handle_(body.token, body);
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return out_({ ok: false, error: 'Dữ liệu gửi lên không hợp lệ' });
+  if (body.action !== undefined && (typeof body.action !== 'string' || !/^[A-Za-z]{2,20}$/.test(body.action))) return out_({ ok: false, error: 'Thao tác không hợp lệ' });
+  return handle_(typeof body.token === 'string' ? body.token : '', body);
 }
 
 function num_(v) {
@@ -400,6 +408,15 @@ function salesRelink_(ss, sheet, tz) {
   SpreadsheetApp.flush();
   return plan.length;
 }
+// Ngày dạng yyyy-MM-dd và có thật trên lịch (31/02 bị từ chối), năm 2000–2100
+function isDate_(v) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v == null ? '' : v));
+  if (!m) return false;
+  const y = +m[1], mo = +m[2], d = +m[3], t = new Date(Date.UTC(y, mo - 1, d));
+  return y >= 2000 && y <= 2100 && t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d;
+}
+// Chữ người dùng nhập bắt đầu bằng = + - @ thì thêm dấu ' để Google Sheet giữ nguyên là chữ, không hiểu thành công thức
+function lit_(v) { const t = String(v == null ? '' : v); return /^[=+\-@]/.test(t) ? "'" + t : t; }
 function money_(v) { const n = Number(v); return isFinite(n) ? Math.round(n) : 0; }
 function cleanText_(v, n) { return String(v == null ? '' : v).replace(/[\r\n\t]+/g, ' ').trim().slice(0, n); }
 function dateCell_(iso, ss) {
@@ -540,8 +557,8 @@ function labWrite_(ss, who, action, body) {
   for (let k = 0; k < items.length; k++) {
     const it = items[k] || {}, tag = items.length > 1 ? ' (kết quả ' + (k + 1) + ')' : '';
     const sd = String(it.sampleDate || ''), rd = String(it.reportDate || ''), lv = String(it.lastVac || '');
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(sd)) return reject_('ngày lấy mẫu không hợp lệ' + tag + '.');
-    if ((rd && !/^\d{4}-\d{2}-\d{2}$/.test(rd)) || (lv && !/^\d{4}-\d{2}-\d{2}$/.test(lv))) return reject_('ngày không hợp lệ' + tag + '.');
+    if (!isDate_(sd)) return reject_('ngày lấy mẫu không hợp lệ' + tag + '.');
+    if ((rd && !isDate_(rd)) || (lv && !isDate_(lv))) return reject_('ngày không hợp lệ' + tag + '.');
     const type = cleanText_(it.type, 16).toUpperCase();
     if (!type) return reject_('chưa chọn loại xét nghiệm' + tag + '.');
     const dist = {}, dk = Object.keys(it.dist && typeof it.dist === 'object' ? it.dist : {});
@@ -570,7 +587,7 @@ function labWrite_(ss, who, action, body) {
     }
     const updated = !!row;
     if (!row) { row = ++last; id = Utilities.formatDate(new Date(), TZ_VN, 'yyMMddHHmmss') + row; }
-    sh.getRange(row, 1, 1, LAB_HEAD.length).setValues([[id, dateCell_(c.sd, ss), c.rd ? dateCell_(c.rd, ss) : '', c.type, c.code, c.farm, c.house, c.age, c.vaccine, c.lv ? dateCell_(c.lv, ss) : '', c.dpv, c.n, c.gmt, c.cv, c.pctOk, c.dist, c.note, who.name, (c.fk !== '' && fileIds[c.fk]) || (updated ? String(all[row - 2][18] || '') : '')]]);
+    sh.getRange(row, 1, 1, LAB_HEAD.length).setValues([[id, dateCell_(c.sd, ss), c.rd ? dateCell_(c.rd, ss) : '', lit_(c.type), lit_(c.code), lit_(c.farm), lit_(c.house), c.age, lit_(c.vaccine), c.lv ? dateCell_(c.lv, ss) : '', c.dpv, c.n, c.gmt, c.cv, c.pctOk, c.dist, lit_(c.note), lit_(who.name), (c.fk !== '' && fileIds[c.fk]) || (updated ? String(all[row - 2][18] || '') : '')]]);
     try { sh.getRange(row, 2, 1, 2).setNumberFormat('dd/MM/yyyy'); sh.getRange(row, 10).setNumberFormat('dd/MM/yyyy'); } catch (e) { /* bỏ qua */ }
     saved.push({ id: id, row: row, updated: updated });
     all[row - 2] = [id, '', '', c.type, c.code, '', c.house];
@@ -637,12 +654,12 @@ function finWrite_(ss, who, action, body) {
     const n = Math.max(0, sheet.getLastRow() - FIRST_ROW + 1);
     const rng = n ? sheet.getRange(FIRST_ROW, 1, n, 9) : null;
     const vals = rng ? rng.getValues() : [], forms = rng ? rng.getFormulas() : [];
-    const rowOf = {}; vals.forEach(function (x, i) { const k = dateKeyAny_(x[0], tz); if (k && !rowOf[k]) rowOf[k] = i; });
+    const rowOf = {}; vals.forEach(function (x, i) { const k = dateKeyAny_(x[0], tz); if (k && rowOf[k] === undefined) rowOf[k] = i; });
     const num = function (x) { const v = Number(x); return isFinite(v) && v >= 0 && v <= 1e9 ? Math.round(v) : null; };
     let targets = [];
     if (body.range) {   // đặt cùng một đơn giá cho nhiều ngày
       const a = String(body.range.from || ''), b = String(body.range.to || '');
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(a) || !/^\d{4}-\d{2}-\d{2}$/.test(b) || a > b) return reject_('khoảng ngày không hợp lệ.');
+      if (!isDate_(a) || !isDate_(b) || a > b) return reject_('khoảng ngày không hợp lệ.');
       Object.keys(rowOf).forEach(function (k) { if (k >= a && k <= b) targets.push({ date: k, price: body.price, redPrice: body.redPrice }); });
       if (targets.length > 400) return reject_('khoảng ngày quá dài.');
     } else {
@@ -698,7 +715,7 @@ function finWrite_(ss, who, action, body) {
       return out_({ ok: true, row: row });
     }
     const from = String(body.from || ''), to = body.to ? String(body.to) : '';
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || (to && !/^\d{4}-\d{2}-\d{2}$/.test(to))) return reject_('ngày không hợp lệ.');
+    if (!isDate_(from) || (to && !isDate_(to))) return reject_('ngày không hợp lệ.');
     if (to && to < from) return reject_('ngày kết thúc phải sau ngày bắt đầu.');
     const today = todayVn_(), startRow = rows[from];
     if (!startRow) return reject_('không có dòng ngày ' + from.split('-').reverse().join('/') + ' trong tab XUẤT HÀNG.');
@@ -718,7 +735,7 @@ function finWrite_(ss, who, action, body) {
     sh.getRange(row, 13, 1, 2).setFormulas([['=sum(B' + startRow + ':B' + endRow + ')', '=sum(I' + startRow + ':I' + endRow + ')']]);
     if (body.name !== undefined) {   // cột O: tên đợt do người dùng đặt
       if (String(sh.getRange(1, 15).getValue()).trim() === '') sh.getRange(1, 15).setValue('Tên đợt');
-      sh.getRange(row, 15).setValue(cleanText_(body.name, 60));
+      sh.getRange(row, 15).setValue(lit_(cleanText_(body.name, 60)));
     }
     return out_({ ok: true, row: row });
   }
@@ -732,7 +749,7 @@ function finWrite_(ss, who, action, body) {
   if (action === 'finAdd' || action === 'finEdit') {
     const date = String(body.date || '');
     const text = cleanText_(body.text, 200), cat = cleanText_(body.cat, 60), amount = Number(body.amount);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return reject_('ngày không hợp lệ.');
+    if (!isDate_(date)) return reject_('ngày không hợp lệ.');
     if (!text) return reject_('chưa có nội dung.');
     if (!isFinite(amount) || amount <= 0 || amount > 1e12) return reject_('số tiền không hợp lệ.');
     let row;
@@ -742,6 +759,7 @@ function finWrite_(ss, who, action, body) {
       row = Math.floor(Number(body.row));
       if (!(row >= FIRST_ROW) || row > sheet.getLastRow()) return reject_('dòng không hợp lệ.');
       if (sheet.getRange(row, cols.amount).getFormula()) return reject_('ô tiền của dòng này là công thức, hãy sửa trực tiếp trong Sheet.');
+      const moved = finRowMoved_(sheet, row, cols, body.old, ss); if (moved) return reject_(moved);
     }
     if (action === 'finAdd' && row > FIRST_ROW) {   // dòng mới giống dòng ngay trên: phông, căn lề, định dạng số/ngày
       try {
@@ -751,7 +769,7 @@ function finWrite_(ss, who, action, body) {
     }
     // ghi cả dòng bằng 2 lệnh (giá trị + định dạng) thay vì 5–6 lệnh riêng lẻ: nhanh hơn rõ rệt
     const w = kind === 'chi' ? 4 : 3, rng = sheet.getRange(row, cols.date, 1, w);
-    rng.setValues([kind === 'chi' ? [dateCell_(date, ss), text, Math.round(amount), cat] : [dateCell_(date, ss), text, Math.round(amount)]]);
+    rng.setValues([kind === 'chi' ? [dateCell_(date, ss), lit_(text), Math.round(amount), lit_(cat)] : [dateCell_(date, ss), lit_(text), Math.round(amount)]]);
     rng.setNumberFormats([kind === 'chi' ? ['dd/MM/yyyy', 'General', '#,##0', 'General'] : ['dd/MM/yyyy', 'General', '#,##0']]);
     return out_({ ok: true, row: row });
   }
@@ -760,11 +778,24 @@ function finWrite_(ss, who, action, body) {
     const row = Math.floor(Number(body.row));
     if (!(row >= FIRST_ROW) || row > sheet.getLastRow()) return reject_('dòng không hợp lệ.');
     if (sheet.getRange(row, cols.amount).getFormula()) return reject_('ô tiền của dòng này là công thức, hãy sửa trực tiếp trong Sheet.');
+    const moved = finRowMoved_(sheet, row, cols, body.old, ss); if (moved) return reject_(moved);
     const w = kind === 'chi' ? 4 : 3;
     sheet.getRange(row, cols.date, 1, w).clearContent();
     return out_({ ok: true, row: row });
   }
   return reject_('thao tác không hợp lệ.');
+}
+
+// App gửi kèm khoản cũ (ngày, nội dung, số tiền) khi sửa/xoá theo số dòng. Dòng trong Sheet đã khác (bị chèn, sắp xếp,
+// người khác vừa sửa) thì từ chối để không ghi nhầm sang khoản khác. App cũ không gửi thì bỏ qua kiểm tra.
+function finRowMoved_(sheet, row, cols, old, ss) {
+  if (!old || typeof old !== 'object') return '';
+  const v = sheet.getRange(row, cols.date, 1, 3).getValues()[0], tz = ss.getSpreadsheetTimeZone();
+  const norm = function (t) { return String(t == null ? '' : t).replace(/\s+/g, ' ').trim().toLowerCase(); };
+  const sameDate = !old.date || dateKeyAny_(v[0], tz) === String(old.date);
+  const sameText = norm(v[1]) === norm(old.text);
+  const sameAmt = old.amount === undefined || Math.round(Number(v[2]) || 0) === Math.round(Number(old.amount) || 0);
+  return sameDate && sameText && sameAmt ? '' : 'dòng này trong Sheet đã thay đổi (có thể do chèn/sắp xếp dòng hoặc người khác vừa sửa). App đã tải lại số liệu, hãy mở lại khoản cần sửa.';
 }
 
 // ===== Nhật ký đăng nhập (chỉ quản trị xem được trong app; nằm ở tab "NHẬT KÝ ĐĂNG NHẬP") =====
@@ -783,7 +814,7 @@ function accessSheet_(ss) {
 // kind: 'Đăng nhập' | 'Đăng nhập sai mã' | 'Truy cập'. throttleSec > 0: mỗi thiết bị chỉ ghi 1 lần trong khoảng đó (tránh ghi mỗi lần app tự làm mới)
 function logAccess_(who, kind, body, throttleSec) {
   try {
-    const dev = cleanText_(body && body.dev, 60), did = cleanText_(body && body.did, 16);
+    const dev = lit_(cleanText_(body && body.dev, 60)), did = lit_(cleanText_(body && body.did, 16));
     if (throttleSec) {
       try {
         const c = CacheService.getScriptCache(), k = 'acc:' + (who ? who.name : '?') + ':' + did + ':' + kind;
@@ -792,17 +823,37 @@ function logAccess_(who, kind, body, throttleSec) {
       } catch (e) { /* không dùng được bộ nhớ đệm thì cứ ghi */ }
     }
     const sh = accessSheet_(SpreadsheetApp.getActiveSpreadsheet());
-    sh.appendRow([Utilities.formatDate(new Date(), TZ_VN, 'dd/MM/yyyy HH:mm:ss'), who ? who.name : '(không rõ)', who ? (who.mgr ? 'Quản lý' : (ROLE_VN[who.role] || '')) : '', kind, dev, did]);
+    sh.appendRow([Utilities.formatDate(new Date(), TZ_VN, 'dd/MM/yyyy HH:mm:ss'), who ? lit_(who.name) : '(không rõ)', who ? (who.mgr ? 'Quản lý' : (ROLE_VN[who.role] || '')) : '', kind, dev, did]);
     if (sh.getLastRow() > 3000) sh.deleteRows(2, 1000);   // giữ tối đa ~2000 dòng gần nhất
     if (kind === 'Đăng nhập' && who) { try { CacheService.getScriptCache().put('acc:' + who.name + ':' + did + ':Truy cập', '1', 1800); } catch (e) { /* bỏ qua */ } }   // vừa đăng nhập thì chưa ghi thêm 'Truy cập'
   } catch (e) { /* ghi nhật ký lỗi thì bỏ qua, không được làm hỏng đăng nhập */ }
 }
 
+// Chống dò mật khẩu: một máy nhập sai 8 lần trong 15 phút thì tạm khoá máy đó 15 phút; toàn hệ thống sai quá 60 lần thì chậm lại.
+const FAIL_MAX = 8, FAIL_SEC = 900;
+function failKey_(body) { return 'fail:' + cleanText_(body && body.did, 16); }
+function failCount_(body) { try { return Number(CacheService.getScriptCache().get(failKey_(body))) || 0; } catch (e) { return 0; } }
+function failAdd_(body) {
+  try {
+    const c = CacheService.getScriptCache(), k = failKey_(body); c.put(k, String((Number(c.get(k)) || 0) + 1), FAIL_SEC);
+    const g = (Number(c.get('fail:*')) || 0) + 1; c.put('fail:*', String(g), FAIL_SEC);
+    if (g > 60) Utilities.sleep(2000);
+  } catch (e) { /* không có bộ nhớ đệm thì bỏ qua */ }
+}
+// Chống ghi trùng: app gửi mã thao tác (opId) cố định cho mỗi lần thêm/sửa; gửi lại cùng mã thì trả kết quả cũ, không ghi lần nữa.
+let lastOut_ = null;
+function opGet_(id) { if (!id) return null; try { const v = CacheService.getScriptCache().get('op:' + id); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
+function opPut_(id, obj) { if (!id || !obj || !obj.ok) return; try { const t = JSON.stringify(obj); if (t.length < 90000) CacheService.getScriptCache().put('op:' + id, t, 21600); } catch (e) { /* bỏ qua */ } }
+// Tài khoản còn mật khẩu tạm ("admin" lần đầu, hoặc mật khẩu tạm của datLaiMatKhau): chỉ được đăng nhập và đổi mật khẩu
+const DEF_ALLOWED = { login: 1, ping: 1, passChange: 1, subs: 1 };
+
 function handle_(token, body) {
+  if (failCount_(body) >= FAIL_MAX) return out_({ ok: false, error: 'Máy này nhập sai mật khẩu quá nhiều lần. Hãy thử lại sau 15 phút.' });
   const who = roleOf_(token);
-  if (!who) { if (body && body.action === 'login') logAccess_(null, 'Đăng nhập sai mã', body, 300); return out_({ ok: false, error: 'Sai mã bảo mật' }); }
+  if (!who) { failAdd_(body); if (body && body.action === 'login') logAccess_(null, 'Đăng nhập sai mã', body, 300); return out_({ ok: false, error: 'Sai mã bảo mật' }); }
 
   const action = body.action || 'sync';
+  if (who.def && !DEF_ALLOWED[action]) return out_({ ok: false, error: 'Tài khoản đang dùng mật khẩu tạm (mặc định). Hãy đổi mật khẩu trước khi dùng app (Menu → Đăng nhập → Đổi mật khẩu).', mustChange: true });
   if (action === 'usersList' || action === 'userSave' || action === 'userDel' || action === 'passChange') {
     const lk = LockService.getScriptLock();
     if (action !== 'usersList') { try { lk.waitLock(20000); } catch (e) { return out_({ ok: false, error: 'Hệ thống đang bận, hãy thử lại.' }); } }
@@ -824,6 +875,9 @@ function handle_(token, body) {
   else if (action === 'list' || action === 'finList') logAccess_(who, 'Truy cập', body, 1800);
   const lock = LockService.getScriptLock();
   if (writes) { try { lock.waitLock(25000); } catch (err) { return out_({ ok: false, error: 'Hệ thống đang bận (có người khác đang ghi). Hãy thử lại sau vài giây.' }); } }
+  const opId = writes && typeof body.opId === 'string' && /^[A-Za-z0-9_-]{8,40}$/.test(body.opId) ? body.opId : '';
+  if (opId) { const done = opGet_(opId); if (done) { lock.releaseLock(); done.dup = 1; return out_(done); } }
+  lastOut_ = null;
   try {
     if (finAct) {
       const ss0 = SpreadsheetApp.getActiveSpreadsheet();
@@ -843,7 +897,7 @@ function handle_(token, body) {
       const p = PropertiesService.getScriptProperties(), today = todayVn_(), subs = loadSubs_(p), accept = [], locked = loadLocked_(p);
       for (let i = 0; i < list.length; i++) {
         const r = list[i], d = String(r.date || '');
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return reject_('ngày không hợp lệ.');
+        if (!isDate_(d)) return reject_('ngày không hợp lệ.');
         if (d > today) return reject_('không được nhập số liệu của ngày chưa tới (' + d.split('-').reverse().join('/') + ').');
         if (locked.indexOf(d) >= 0) return reject_('ngày ' + d.split('-').reverse().join('/') + ' đã được quản trị viên duyệt và ghi vào sổ, tài khoản nhập liệu không được sửa. Cần sửa hãy nhờ quản trị viên.');
         if (subs[d] && subs[d].by !== who.name) return reject_('ngày ' + d.split('-').reverse().join('/') + ' đã có số liệu do ' + subs[d].by + ' gửi, đang chờ quản trị viên duyệt.');
@@ -959,9 +1013,9 @@ function handle_(token, body) {
       const note = String(r.notes || '');
       const same = next.every(function (v, k) { return cur[k] === v; });   // so sánh cả kiểu: ô số lưu dạng chữ sẽ được ghi đè thành số
       if (!same) sheet.getRange(row, COL.deaths, 1, 5).setValues([next]);
-      if (String(cur[COL.notes - COL.deaths] || '') !== note) sheet.getRange(row, COL.notes).setValue(note);
+      if (String(cur[COL.notes - COL.deaths] || '') !== note) sheet.getRange(row, COL.notes).setValue(lit_(note));
       // Ghi tên người nhập khi dòng chưa có (sửa lại số liệu của người khác không đổi tên người nhập)
-      if (!String(cur[COL.by - COL.deaths] || '').trim() && next[1] !== '') sheet.getRange(row, COL.by).setValue(who.name);
+      if (!String(cur[COL.by - COL.deaths] || '').trim() && next[1] !== '') sheet.getRange(row, COL.by).setValue(lit_(who.name));
       if (!same || String(cur[COL.notes - COL.deaths] || '') !== note) updated++;
     });
 
@@ -989,7 +1043,7 @@ function handle_(token, body) {
   } catch (err) {
     return out_({ ok: false, error: String(err && err.message || err) });
   } finally {
-    if (writes) { bumpGen_(); lock.releaseLock(); }
+    if (writes) { if (opId) opPut_(opId, lastOut_); bumpGen_(); lock.releaseLock(); }
   }
 }
 
@@ -1094,10 +1148,12 @@ function capQuyen() {
 // (đăng nhập xong app sẽ bắt đổi). Tài khoản khác giữ nguyên. Nhật ký thực thi ghi tên các tài khoản.
 function datLaiMatKhau() {
   const list = usersLoad_().slice(), ad = list.find(function (u) { return u.role === 'admin'; });
-  if (!ad) { const u = userMake_('Quản trị', 'admin', DEFAULT_PASS); list.unshift(u); usersSave_(list); Logger.log('Đã tạo tài khoản Quản trị, mật khẩu: admin'); return; }
-  list.forEach(function (u) { if (u !== ad && u.hash === passHash_(u.salt, DEFAULT_PASS)) { u.salt = newSalt_(); u.hash = passHash_(u.salt, newSalt_()); } });   // tránh 2 người cùng mật khẩu admin
-  ad.salt = newSalt_(); ad.hash = passHash_(ad.salt, DEFAULT_PASS); ad.def = 1; usersSave_(list);
-  Logger.log('Mật khẩu của "' + ad.name + '" đã đặt lại thành: admin');
+  // Mật khẩu tạm NGẪU NHIÊN (chỉ hiện trong nhật ký chạy này), không dùng "admin" ai cũng biết. Đăng nhập xong app bắt đổi ngay.
+  const tmp = 'tam' + String(Math.floor(100000 + Math.random() * 900000));
+  if (!ad) { const u = userMake_('Quản trị', 'admin', tmp); u.def = 1; list.unshift(u); usersSave_(list); Logger.log('Đã tạo tài khoản Quản trị, mật khẩu tạm: ' + tmp); return; }
+  list.forEach(function (u) { if (u !== ad && u.hash === passHash_(u.salt, tmp)) { u.salt = newSalt_(); u.hash = passHash_(u.salt, newSalt_()); } });
+  ad.salt = newSalt_(); ad.hash = passHash_(ad.salt, tmp); ad.def = 1; usersSave_(list);
+  Logger.log('Mật khẩu của "' + ad.name + '" đã đặt lại thành mật khẩu tạm: ' + tmp + '  (đăng nhập rồi đổi ngay)');
   Logger.log('Các tài khoản: ' + list.map(function (u) { return u.name + ' (' + ({ admin: 'Quản trị', mgr: 'Quản lý', viewer: 'Chỉ xem', entry: 'Nhập liệu' }[u.role] || u.role) + ')'; }).join(', '));
 }
 // Tải ngay bản mới nhất từ GitHub (không chờ 5 phút).

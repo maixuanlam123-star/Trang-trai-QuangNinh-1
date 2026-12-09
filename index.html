@@ -807,6 +807,7 @@
     .rev-fields .rev-wide { grid-column: 1 / -1; }
     .rev-fields input { width: 100%; box-sizing: border-box; min-width: 0; }
     .alt-table .row-act button.rev { white-space: nowrap; }
+    .se-err { color: #b3261e; background: #fdecea; font-weight: 600; }
     .rev-note { margin: 10px 0 0; font-size: .84rem; color: #7a5c00; background: #fff8e1; border-radius: 10px; padding: 8px 10px; }
     .rev-note:empty { display: none; }
     .rev-card .apv-actions { margin-top: 14px; }
@@ -930,7 +931,7 @@
       </div>
     </section>
     <button type="button" class="button button-primary" id="pwaInstall" hidden style="margin:10px 0 0;width:100%">📲 Cài app vào màn hình chờ</button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 28/11/2026-e<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 09/12/2026-a<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -1026,8 +1027,8 @@
         <form class="alt-grid" id="priceForm" style="margin-top:10px">
           <label>Từ ngày<input type="date" id="pFrom" required></label>
           <label>Đến ngày<input type="date" id="pTo" required></label>
-          <label>Giá trứng trắng (đ/quả)<input type="number" id="pWhite" min="0" step="50" inputmode="numeric" placeholder="giữ nguyên"></label>
-          <label>Giá trứng đỏ (đ/quả)<input type="number" id="pRed" min="0" step="50" inputmode="numeric" placeholder="giữ nguyên"></label>
+          <label>Giá trứng trắng (đ/quả)<input type="text" id="pWhite" inputmode="numeric" autocomplete="off" placeholder="giữ nguyên"></label>
+          <label>Giá trứng đỏ (đ/quả)<input type="text" id="pRed" inputmode="numeric" autocomplete="off" placeholder="giữ nguyên"></label>
           <button type="submit" class="button button-primary" id="pSave">Áp dụng</button>
         </form>
         <p class="alt-note" id="priceMsg" style="margin-top:8px" hidden></p>
@@ -1447,6 +1448,7 @@
         <p class="modal-sub" id="seInfo"></p>
         <div class="fields rev-fields" id="seFields"></div>
         <p class="rev-note" id="seTotal"></p>
+        <p class="rev-note se-err" id="seErr" hidden></p>
         <div class="apv-actions"><button type="submit" class="button button-primary" data-sa="save" id="seSave">Lưu</button><button type="button" class="button button-plain" data-sa="cancel">Hủy</button><button type="button" class="button button-plain se-del" data-sa="del" id="seDel">Xóa giá</button></div>
       </form>
     </div>
@@ -1520,7 +1522,7 @@
           const url = new URL('./', location.href).href, r = await fetch(url, { cache: 'no-store' }); if (!r.ok) return;
           const t = await r.clone().text(), v = (t.match(/Bản (\d{2}\/\d{2}\/\d{4}-[a-z]+)</) || [])[1];
           if (!v || v === APP_VER) return;
-          try { if (window.caches) await (await caches.open('trai-ga-v1')).put(url, r); } catch (_) { /* không có bộ nhớ đệm */ }
+          try { if (window.caches) await (await caches.open('trai-ga-v2')).put(url, r); } catch (_) { /* không có bộ nhớ đệm */ }
           window.appUpdate(v);
         } catch (_) { /* mất mạng */ }
       }
@@ -1975,7 +1977,7 @@
         const blob = new Blob([content], { type: mime }); const url = URL.createObjectURL(blob); const link = document.createElement('a');
         link.href = url; link.download = filename; document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
       }
-      function csvCell(value) { return `"${String(value ?? '').replaceAll('"', '""')}"`; }
+      function csvCell(value) { let t = String(value ?? ''); if (/^[=+@\t\r]/.test(t) || (/^-/.test(t) && !/^-\d+([.,]\d+)?$/.test(t))) t = "'" + t; return `"${t.replaceAll('"', '""')}"`; }
       function exportCsv() {
         const rows = computedRecords();
         const headers = ['Ngày', 'Tuần tuổi', 'Trứng trắng', 'Trứng trắng (dây)', 'Trứng đỏ', 'Trứng đỏ (dây)', 'Trứng vỡ', 'Trứng huỷ', 'Gà chết', 'Gà còn lại', 'Tỷ lệ đẻ (%)', 'Ghi chú'];
@@ -2122,7 +2124,7 @@
         try {
           const data = await callScript(fresh ? { action: 'finList', fresh: true } : { action: 'finList' });
           fin = { dupOk: Array.isArray(data.dupOk) ? data.dupOk : (fin.dupOk || []), tcCfg: data.tcCfg || null, sales: data.sales || [], periods: data.periods || [], periodTotal: data.periodTotal || null, chi: data.chi || [], thu: data.thu || [], holders: data.holders || [], sheetTotals: data.sheetTotals || null, loaded: true, error: '' };
-          applySalesPatches(); finLoadedAt = Date.now();
+          applySalesPatches(); finLoadedAt = Date.now(); salesCheck();
           try { localStorage.setItem(FIN_KEY, JSON.stringify(fin)); } catch (_) { /* bỏ qua */ }
         } catch (error) {
           if (isAuthError(error)) { forceLogout('Mật khẩu không còn hiệu lực. Hãy đăng nhập lại.'); finBusy = false; return; }
@@ -2232,9 +2234,9 @@
       }
       function salesRowsBuild() {
         const today = serverToday();
-        return fin.sales.filter(r => r.date <= today ? (r.qty > 0 || r.red > 0 || r.price > 0 || r.redPrice > 0) : r.price > 0).sort((a, b) => a.date.localeCompare(b.date)).map(r => {
+        return fin.sales.filter(r => r.date <= today ? (r.qty > 0 || r.red > 0 || r.price > 0 || r.redPrice > 0) : (r.price > 0 || r.redPrice > 0)).sort((a, b) => a.date.localeCompare(b.date)).map(r => {
           const w = r.qty * r.price, rd = r.red * r.redPrice;
-          return { ...r, wMoney: w, rMoney: rd, total: w + rd, noPrice: r.qty > 0 && !r.price };
+          return { ...r, wMoney: w, rMoney: rd, total: w + rd, noPrice: (r.qty > 0 && !r.price) || (r.red > 0 && !r.redPrice) };
         });
       }
       const sumBy = (list, f) => list.reduce((a, x) => a + f(x), 0);
@@ -2555,12 +2557,17 @@
         const assets = assets0.map(x => { const sv = x.contrib ? 0 : Math.min(x.amount, salvG.get(x.group).v * x.amount / (gTot.get(x.group) || 1)); return { ...x, salv: sv, base: x.amount - sv }; });
         const depIn = (a, b) => sumBy(assets, x => { const lo = Math.max(x.d0, dayN(a)), hi = Math.min(x.d0 + x.lifeDays, dayN(b) + 1); return hi > lo ? x.base * (hi - lo) / x.lifeDays : 0; });
         // Bán gà loại: phần chênh so với giá trị thu hồi đã ước tính mới là lãi/lỗ (phần thu hồi đã được trừ khỏi khấu hao). Trừ dần theo ngày bán.
-        const pool = assets.filter(x => x.salv > 0).sort((p, q) => p.d0 - q.d0).map(x => ({ d0: x.d0, left: x.salv }));
+        const pool = assets.filter(x => x.salv > 0).sort((p, q) => p.d0 - q.d0).map(x => ({ d0: x.d0, end: x.d0 + x.lifeDays, left: x.salv, last: null }));
         const tlRows = thu.filter(r => r.kind === 'tl').sort((p, q) => String(p.date || '9').localeCompare(String(q.date || '9'))).map(r => {
           let need = r.amount, used = 0; const dd = r.date ? dayN(r.date) : Infinity;
-          pool.forEach(p => { if (need <= 0 || p.d0 > dd || p.left <= 0) return; const t = Math.min(p.left, need); p.left -= t; need -= t; used += t; });
-          return { ...r, salvUsed: used, gain: r.amount - used };
+          const o = { ...r, salvUsed: 0, gain: 0 };
+          pool.forEach(p => { if (need <= 0 || p.d0 > dd || p.left <= 0) return; const t = Math.min(p.left, need); p.left -= t; need -= t; used += t; p.last = o; });
+          o.salvUsed = used; o.gain = r.amount - used; return o;
         });
+        // Bán xong mà tiền bán thấp hơn giá trị thu hồi đã ước tính: khi tài sản đã hết thời gian khấu hao, phần còn thiếu
+        // (giá trị còn trên sổ) ghi LỖ vào lần bán cuối. Chưa hết thời gian thì có thể còn lần bán sau nên chưa ghi.
+        const todayN = dayN(today);
+        pool.forEach(p => { if (p.last && p.left > 0 && p.end <= todayN + 1) { p.last.salvUsed += p.left; p.last.gain -= p.left; p.left = 0; } });
         const tlGainOf = new Map(tlRows.map(r => [r.row, r]));
         return { today, chi, thu, sales, start, assets, salvG, coInv: assets.filter(x => x.contrib), depIn, tlRows, tlGainOf, opex: (() => { const o = chi.filter(r => !TC_LIFE_R(r) && !r.refund && !r.loanPay); o.forEach(r => { r._pd = r.date && !r.future && r.date < start ? start : null; }); return o; })(), opexEarly: chi.filter(r => !r.refund && !r.loanPay && r.date && !r.future && r.date < start && (r._pre || !TC_LIFE_R0(r))), refunds: chi.filter(r => r.refund), loanPays: chi.filter(r => r.loanPay), pre: chi.filter(r => r._pre), gaGroup, passPairs, passWant };
       }
@@ -3696,10 +3703,20 @@
       });
 
       // ---------- thao tác ghi (admin) ----------
+      // A03: mỗi thao tác thêm/sửa có một mã (opId). Lỗi mạng / quá giờ rồi bấm lưu lại ĐÚNG nội dung đó thì dùng lại mã cũ,
+      // máy chủ thấy mã đã ghi thì trả kết quả cũ → Sheet không bị thêm dòng trùng. Khoản thật giống hệt nhập sau khi đã lưu xong thì mã mới.
+      const opPending = new Map();
+      function opFor(payload) {
+        if (!/^(finAdd|finEdit|periodSet)$/.test(payload.action) || payload.opId) return '';
+        const k = JSON.stringify(payload); let id = opPending.get(k);
+        if (!id) { id = 'op' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); opPending.set(k, id); }
+        payload.opId = id; return k;
+      }
       async function finCall(payload, msgEl, okText, tempRow) {   // tempRow: dòng tạm đã hiện sẵn trên màn hình, bỏ đi khi có kết quả thật
         altMsg(msgEl, 'Đang ghi vào Sheet…');
         const dropTemp = () => { if (tempRow) { ['thu', 'chi'].forEach(k => { fin[k] = (fin[k] || []).filter(x => x.row !== tempRow); }); } };
-        try { const r = await callScript(payload); altMsg(msgEl, okText || 'Đã ghi vào Sheet.'); dropTemp();
+        const opK = opFor(payload);
+        try { const r = await callScript(payload); if (opK) opPending.delete(opK); altMsg(msgEl, okText || 'Đã ghi vào Sheet.'); dropTemp();
           // Hiện ngay khoản vừa thêm (không chờ tải lại cả Sheet), rồi đồng bộ lại ngầm
           if (payload.action === 'finAdd' && r && r.row && (payload.kind === 'thu' || payload.kind === 'chi')) {
             const d = String(payload.date || ''), item = { row: r.row, date: d, dateText: d.split('-').reverse().join('/'), text: String(payload.text || ''), amount: Math.round(Number(payload.amount) || 0), cat: String(payload.cat || '') };
@@ -3707,18 +3724,31 @@
             renderAlt();
           }
           loadFin(); return r; }
-        catch (error) { dropTemp(); if (isAuthError(error)) { forceLogout('Mật khẩu không còn hiệu lực. Hãy đăng nhập lại.'); return null; } altMsg(msgEl, 'Không ghi được: ' + (error && error.message || error), true); return null; }
+        catch (error) { dropTemp(); if (isAuthError(error)) { forceLogout('Mật khẩu không còn hiệu lực. Hãy đăng nhập lại.'); return null; }
+          const em = String(error && error.message || error);
+          if (opK && /^Không được lưu/.test(em)) opPending.delete(opK);   // máy chủ đã từ chối hẳn: lần sau là thao tác mới
+          if (/đã thay đổi/.test(em)) loadFin(true);                       // A10: dòng trong Sheet đã đổi → tải lại
+          altMsg(msgEl, 'Không ghi được: ' + em + (opK && !/^Không được lưu/.test(em) ? ' Bấm lưu lại sẽ KHÔNG bị ghi trùng.' : ''), true); return null; }
       }
       // ---------- sửa giá: hiện NGAY trên màn hình, ghi vào Sheet ở nền; lỗi thì hoàn lại ----------
       let salesPatches = [];   // các thay đổi chưa được Sheet xác nhận: [{ id, apply(rows) }]
       function applySalesPatches() { salesPatches.forEach(p => { try { p.apply(fin.sales || []); } catch (_) { /* bỏ qua */ } }); }
-      function salesWrite(payload, apply, okText) {
+      let salesExpect = null;   // giá vừa lưu, chờ đối chiếu với số đọc lại từ Sheet
+      function salesCheck() {
+        if (!salesExpect || salesPatches.length) return;
+        const ex = salesExpect; salesExpect = null;
+        const bad = ex.filter(e => { const x = (fin.sales || []).find(r => r.date === e.date); return !x || (e.price != null && x.price !== e.price) || (e.redPrice != null && x.redPrice !== e.redPrice); });
+        if (!bad.length) return;
+        const t = 'Sheet CHƯA nhận giá của ngày ' + bad.map(e => dmy(e.date)).join(', ') + '. Hãy mở tab XUẤT HÀNG trong Sheet kiểm tra ô giá (có bị khoá / công thức không) rồi thử lại.';
+        altMsg($('priceMsg'), t, true); showToast(t);
+      }
+      function salesWrite(payload, apply, okText, expect) {
         const backup = JSON.parse(JSON.stringify(fin.sales || [])), patch = { apply };
         salesPatches.push(patch); apply(fin.sales || []); salesEditDate = ''; renderSales();
         altMsg($('priceMsg'), okText + ' Đang lưu vào Sheet…');
         const drop = () => { salesPatches = salesPatches.filter(p => p !== patch); };
         return callScript(payload).then(res => {
-          drop(); altMsg($('priceMsg'), okText + ' Đã lưu vào Sheet.');
+          drop(); altMsg($('priceMsg'), okText + ' Đã lưu vào Sheet.'); if (expect) salesExpect = expect;
           if (res && res.missing && res.missing.length) altMsg($('priceMsg'), `${okText} Sheet chưa có dòng cho ${res.missing.length} ngày nên chưa ghi được các ngày đó.`, true);
           loadFin(); return res;
         }).catch(error => {
@@ -3729,10 +3759,19 @@
           return null;
         });
       }
-      const priceNum = v => { const n = Number(v); return v === '' || v === undefined || v === null || !isFinite(n) || n < 0 ? null : Math.round(n); };
+      // đọc số người dùng gõ: 1700, 1.700, 1,700, "1 700 đ" đều là 1700; trống → ''; sai → NaN
+      function numIn(v) {
+        let t = String(v == null ? '' : v).replace(/[\s\u00a0đ₫]/gi, '');
+        if (!t) return '';
+        if (/^\d{1,3}([.,]\d{3})+$/.test(t)) t = t.replace(/[.,]/g, '');
+        if (!/^\d+$/.test(t)) return NaN;
+        const n = Number(t); return n <= 1e9 ? n : NaN;
+      }
+      const priceNum = v => { const n = numIn(v); return n === '' || !isFinite(n) ? null : n; };
       $('priceForm').addEventListener('submit', async event => {
         event.preventDefault(); if (!isAdmin()) return;
-        const w = $('pWhite').value, r = $('pRed').value, a = $('pFrom').value, b = $('pTo').value;
+        const w = numIn($('pWhite').value), r = numIn($('pRed').value), a = $('pFrom').value, b = $('pTo').value;
+        if (Number.isNaN(w) || Number.isNaN(r)) { altMsg($('priceMsg'), 'Giá không hợp lệ. Hãy gõ số nguyên, vd 2200 hoặc 2.200.', true); return; }
         if (w === '' && r === '') { altMsg($('priceMsg'), 'Hãy nhập ít nhất một loại giá.', true); return; }
         if (!window.confirm(`Đặt giá${w !== '' ? ' trứng trắng ' + numberFormat.format(Number(w)) + ' đ' : ''}${r !== '' ? ' trứng đỏ ' + numberFormat.format(Number(r)) + ' đ' : ''} cho các ngày từ ${dmy(a)} đến ${dmy(b)}? Giá cũ trong khoảng này sẽ bị thay.`)) return;
         const pw = priceNum(w), pr = priceNum(r), hit = (fin.sales || []).filter(x => x.date >= a && x.date <= b).length;
@@ -3765,9 +3804,9 @@
         const name = periodName(r), { had, sum: hadSum, left } = periodRecorded(r, money);
         revCur = r;
         $('revInfo').textContent = `${name} · ${dmy(r.from)} → ${r.open || !r.to ? 'nay' : dmy(r.to)} · thành tiền ${revNum(money)} đ`;
-        $('revDate').value = end; $('revAmount').value = had.length && left > 0 ? left : money;
+        $('revDate').value = end; const full = had.length && left <= 0; $('revAmount').value = full ? '' : (had.length ? left : money); revCur._full = full;
         $('revText').value = `Bán trứng ${name} (${dm(r.from)}-${dm(end)})`;
-        $('revNote').textContent = had.length ? `Sổ thu đã có ${had.length} khoản ghi cho đợt này, tổng ${revNum(hadSum)} đ. ${left > 0 ? 'Số tiền gợi ý là phần còn lại ' + revNum(left) + ' đ.' : 'Đã đủ thành tiền của đợt, hãy kiểm tra kẻo ghi trùng.'}` : '';
+        $('revNote').textContent = had.length ? `Sổ thu đã có ${had.length} khoản ghi cho đợt này, tổng ${revNum(hadSum)} đ. ${left > 0 ? 'Số tiền gợi ý là phần còn lại ' + revNum(left) + ' đ.' : 'ĐỢT NÀY ĐÃ THU ĐỦ. Chỉ nhập số tiền nếu thật sự có khoản thu mới (thu thừa / thu trước), kẻo ghi trùng.'}` : '';
         altMsg($('revMsg'), ''); $('revSave').disabled = false; $('revModal').hidden = false; $('revAmount').focus();
       }
       let revCur = null;
@@ -3810,6 +3849,7 @@
         event.preventDefault(); if (!isAdmin() || !revCur) return;
         const amount = Math.round(Number($('revAmount').value)), text = $('revText').value.trim();
         if (!(amount > 0) || !text || !$('revDate').value) { altMsg($('revMsg'), 'Hãy nhập đủ ngày, nội dung và số tiền.', true); return; }
+        if (revCur._full && !window.confirm(`Đợt này đã thu đủ thành tiền. Vẫn ghi thêm ${revNum(amount)} đ vào sổ thu?`)) return;
         $('revSave').disabled = true;
         // hiện ngay khoản thu và đóng cửa sổ (không bắt chờ Sheet ghi xong); nếu ghi lỗi thì gỡ lại
         const date = $('revDate').value, tmp = -Date.now();
@@ -3850,7 +3890,7 @@
           if (!r) { fin.periods = backup; fin.thu = thuBackup; renderSales(); renderAlt(); return; }
           if (alsoThu) {
             let bad = 0;
-            for (const t of had) { const rr = await finCall({ action: 'finClear', kind: 'thu', row: t.row }, $('periodMsg'), 'Đã xóa đợt và khoản thu liên quan.'); if (!rr) bad++; }
+            for (const t of had) { const rr = await finCall({ action: 'finClear', kind: 'thu', row: t.row, old: { date: t.date || '', text: t.text || '', amount: t.amount } }, $('periodMsg'), 'Đã xóa đợt và khoản thu liên quan.'); if (!rr) bad++; }
             if (bad) { loadFin(); showToast(`Đã xóa đợt nhưng ${bad} khoản thu chưa xóa được, hãy xóa trong tab Thu chi.`, true); } else showToast(`Đã xóa đợt và ${had.length} khoản thu liên quan.`);
           } else showToast('Đã xóa đợt.');
           return;
@@ -3872,7 +3912,7 @@
       function closeSe() { $('seModal').hidden = true; salesEditDate = ''; }
       function seTotalShow() {
         const r = salesRows().find(x => x.date === salesEditDate) || (fin.sales || []).find(x => x.date === salesEditDate); if (!r) return;
-        const v = (id, d) => { const el = $(id); if (!el) return d; return el.value === '' ? (id === 'sePrice' || id === 'seRedPrice' ? d : 0) : Number(el.value) || 0; };
+        const v = (id, d) => { const el = $(id); if (!el) return d; const n = numIn(el.value); return n === '' ? (id === 'sePrice' || id === 'seRedPrice' ? d : 0) : (isFinite(n) ? n : 0); };
         const w = v('seQty', r.qty) * v('sePrice', r.price), rd = v('seRed', r.red) * v('seRedPrice', r.redPrice);
         $('seTotal').textContent = `Thành tiền: trắng ${numberFormat.format(Math.round(w))} đ + đỏ ${numberFormat.format(Math.round(rd))} đ = ${numberFormat.format(Math.round(w + rd))} đ`;
       }
@@ -3882,12 +3922,12 @@
         const ro = (label, val) => `<div class="se-ro">${label}<b>${numberFormat.format(val || 0)} <small>· tự lấy từ tab Trang trại</small></b></div>`;
         $('seInfo').textContent = 'Ngày ' + dmy(date);
         $('seFields').innerHTML =
-          (r.qtyLinked ? ro('Trứng trắng (quả)', r.qty) : `<label>Trứng trắng (quả)<input type="number" id="seQty" min="0" inputmode="numeric" value="${r.qty || ''}"></label>`) +
-          `<label>Giá trứng trắng (đ/quả)<input type="number" id="sePrice" min="0" step="50" inputmode="numeric" value="${r.price || ''}"></label>` +
-          (r.redLinked ? ro('Trứng đỏ (quả)', r.red) : `<label>Trứng đỏ (quả)<input type="number" id="seRed" min="0" inputmode="numeric" value="${r.red || ''}"></label>`) +
-          `<label>Giá trứng đỏ (đ/quả)<input type="number" id="seRedPrice" min="0" step="50" inputmode="numeric" value="${r.redPrice || ''}"></label>` +
-          `<label class="rev-wide">Trứng vỡ (quả)<input type="number" id="seBroken" min="0" inputmode="numeric" value="${r.broken || ''}"></label>`;
-        ['seSave', 'seDel'].forEach(id => { $(id).dataset.d = date; });
+          (r.qtyLinked ? ro('Trứng trắng (quả)', r.qty) : `<label>Trứng trắng (quả)<input type="text" id="seQty" inputmode="numeric" autocomplete="off" value="${r.qty || ''}"></label>`) +
+          `<label>Giá trứng trắng (đ/quả)<input type="text" id="sePrice" inputmode="numeric" autocomplete="off" value="${r.price || ''}"></label>` +
+          (r.redLinked ? ro('Trứng đỏ (quả)', r.red) : `<label>Trứng đỏ (quả)<input type="text" id="seRed" inputmode="numeric" autocomplete="off" value="${r.red || ''}"></label>`) +
+          `<label>Giá trứng đỏ (đ/quả)<input type="text" id="seRedPrice" inputmode="numeric" autocomplete="off" value="${r.redPrice || ''}"></label>` +
+          `<label class="rev-wide">Trứng vỡ (quả)<input type="text" id="seBroken" inputmode="numeric" autocomplete="off" value="${r.broken || ''}"></label>`;
+        ['seSave', 'seDel'].forEach(id => { $(id).dataset.d = date; }); $('seErr').hidden = true;
         seTotalShow(); $('seModal').hidden = false; $('sePrice').focus(); $('sePrice').select();
       }
       $('seFields').addEventListener('input', seTotalShow);
@@ -3899,19 +3939,22 @@
         const btn = event.target.closest('button[data-sa]'); if (!btn || !isAdmin()) return;
         if (btn.dataset.sa === 'edit') { openSe(btn.dataset.d); return; }
         if (btn.dataset.sa === 'cancel') { closeSe(); return; }
-        if (btn.dataset.sa === 'save' && !$('seForm').reportValidity()) return;
+        if (btn.dataset.sa === 'save') {
+          const bad = [['sePrice', 'Giá trứng trắng'], ['seRedPrice', 'Giá trứng đỏ'], ['seQty', 'Trứng trắng'], ['seRed', 'Trứng đỏ'], ['seBroken', 'Trứng vỡ']].find(([id]) => $(id) && Number.isNaN(numIn($(id).value)));
+          if (bad) { const e = $('seErr'); e.textContent = `${bad[1]}: "${$(bad[0]).value}" không phải số hợp lệ. Hãy gõ số nguyên, vd 1700 hoặc 1.700.`; e.hidden = false; $(bad[0]).focus(); return; }
+        }
         if (btn.dataset.sa === 'del') {
           if (!window.confirm(`Xóa đơn giá và số trứng vỡ của ngày ${dmy(btn.dataset.d)}? Số lượng trứng lấy từ tab trứng được giữ nguyên.`)) return;
           const dd = btn.dataset.d;
           closeSe(); salesWrite({ action: 'salesSet', rows: [{ date: dd, clear: true }] }, rows => rows.forEach(x => { if (x.date === dd) { x.price = 0; x.redPrice = 0; x.broken = 0; } }), 'Đã xóa giá ngày ' + dmy(dd) + '.');
           return;
         }
-        const val = id => { const el = $(id); return el ? el.value : undefined; }, row = { date: btn.dataset.d, price: val('sePrice'), redPrice: val('seRedPrice'), broken: val('seBroken'), qty: val('seQty'), red: val('seRed') };
+        const val = id => { const el = $(id); if (!el) return undefined; const n = numIn(el.value); return n === '' ? '' : n; }, row = { date: btn.dataset.d, price: val('sePrice'), redPrice: val('seRedPrice'), broken: val('seBroken'), qty: val('seQty'), red: val('seRed') };
         Object.keys(row).forEach(k => { if (row[k] === undefined) delete row[k]; });
         const sd = btn.dataset.d, np = priceNum(row.price), nr = priceNum(row.redPrice), nb = priceNum(row.broken), nq = priceNum(row.qty), nrd = priceNum(row.red);
         closeSe(); salesWrite({ action: 'salesSet', rows: [row] }, rows => rows.forEach(x => { if (x.date !== sd) return;
           if (np !== null) x.price = np; if (nr !== null) x.redPrice = nr; if (row.broken !== undefined && nb !== null) x.broken = nb;
-          if (row.qty !== undefined && nq !== null && !x.qtyLinked) x.qty = nq; if (row.red !== undefined && nrd !== null && !x.redLinked) x.red = nrd; }), 'Đã lưu ngày ' + dmy(sd) + '.');
+          if (row.qty !== undefined && nq !== null && !x.qtyLinked) x.qty = nq; if (row.red !== undefined && nrd !== null && !x.redLinked) x.red = nrd; }), 'Đã lưu ngày ' + dmy(sd) + '.', [{ date: sd, price: np, redPrice: nr }]);
       };
       $('salesBody').addEventListener('click', onSalesAct); $('seModal').addEventListener('click', onSalesAct);
       $('salesPager').addEventListener('click', event => { const b = event.target.closest('button[data-p]'); if (!b) return; const pages = Math.max(1, Math.ceil(salesRows().length / PAGE)); salesPage = pageMove(salesPage, pages, b.dataset.p); salesEditDate = ''; renderSales(); $('salesBody').closest('article').scrollIntoView({ block: 'start' }); });
@@ -3939,7 +3982,7 @@
           if (kind === 'chi') payload.cat = PASS_CAT;
           else if (!/ho[àa]n/i.test(payload.text)) payload.text = (payload.text + ' (hoàn lại)').slice(0, 200);
         } else if (kind === 'chi' && payload.cat === PASS_CAT) payload.cat = '';
-        if (finEditRow) payload.row = finEditRow;
+        if (finEditRow) { payload.row = finEditRow; const o = (kind === 'chi' ? fin.chi : fin.thu).find(x => x.row === finEditRow); if (o) payload.old = { date: o.date || '', text: o.text || '', amount: o.amount }; }
         $('fSave').disabled = true;
         if (!finEditRow) {   // thêm mới: hiện ngay trong danh sách, không chờ Sheet ghi xong (lỗi thì gỡ lại và trả nội dung vào ô nhập)
           const tmp = -Date.now(), d = payload.date, kept = { date: payload.date, text: payload.text, amount: $('fAmount').value, cat: payload.cat };
@@ -3965,7 +4008,7 @@
           openFinForm(true); $('finForm').scrollIntoView({ behavior: 'smooth', block: 'start' }); return;
         }
         if (!window.confirm(`Xóa khoản "${item.text}" (${numberFormat.format(item.amount)} đ)? Ô trong Sheet sẽ để trống (hàng vẫn giữ để không lệch công thức).`)) return;
-        await finCall({ action: 'finClear', kind: finKind, row }, $('finMsg'), 'Đã xóa khoản này.');
+        await finCall({ action: 'finClear', kind: finKind, row, old: { date: item.date || '', text: item.text || '', amount: item.amount } }, $('finMsg'), 'Đã xóa khoản này.');
       });
       setInterval(() => { if ((curView === 'sales' || curView === 'fin' || curView === 'tc') && !document.hidden && !finEditRow && !salesEditDate && periodEdit === null && !(document.activeElement && document.activeElement.closest && document.activeElement.closest('#periodBody, #salesBody, #finForm'))) loadFin(); }, 20000);
       // quay lại app (ví dụ vừa sửa bên Google Sheet): đọc lại Sheet ngay, bỏ qua bộ nhớ đệm
@@ -4413,14 +4456,22 @@
         if (ok) decideSub(ok.dataset.approve, 'approve'); else if (no) decideSub(no.dataset.rejectsub, 'reject');
       });
       // Kiểm tra nhẹ mỗi vài giây: chỉ hỏi "số phiên bản" của hàng chờ duyệt; có thay đổi mới tải lại số liệu
-      let quickTick = 0;
-      async function quickPoll() {
+      let quickTick = 0, quickBusy = false;
+      async function quickPoll(now) {
+        if (quickBusy || sync.def) return;   // yêu cầu trước chưa xong (mạng chậm) thì không gửi chồng
         if (document.visibilityState === 'hidden' && !isAdmin()) return;
         if (!(isAdmin() || isEntry()) || !syncReady() || pulling || syncing || apvBusy) return;
-        quickTick++; if (isEntry() && quickTick % 2) return;   // nhập liệu hỏi thưa hơn (khoảng 10 giây)
+        quickTick++;
+        if (now !== true) {
+          if (isEntry() && quickTick % 2) return;                                // nhập liệu hỏi thưa hơn (khoảng 10 giây)
+          if (document.visibilityState === 'hidden' && quickTick % 6) return;    // app đang ẩn: quản trị chỉ hỏi ~30 giây/lần
+        }
+        quickBusy = true;
         try { const res = await callScript({ action: 'subs' }); if (res && res.ver !== undefined && String(res.ver) !== subsVer) await pullSync(); } catch (error) { if (isAuthError(error)) forceLogout('Mật khẩu không còn hiệu lực. Hãy đăng nhập lại.'); }
+        finally { quickBusy = false; }
       }
       setInterval(quickPoll, 5000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) quickPoll(true); });
       els.entryBody.addEventListener('click', event => { const edit = event.target.closest('[data-edit]'); if (edit) startEdit(edit.dataset.edit); });
       els.exportCsv.addEventListener('click', exportCsv); els.backup.addEventListener('click', backup); els.importBtn.addEventListener('click', () => els.importFile.click());
       els.importFile.addEventListener('change', async () => {
@@ -4643,10 +4694,10 @@
       $('pwClose').addEventListener('click', pwClose); $('pwCancel').addEventListener('click', pwClose);
       $('pwForm').addEventListener('submit', async e => {
         e.preventDefault(); const a = $('pwNew').value, b = $('pwNew2').value;
-        if (a.length < 4) { altMsg($('pwMsg'), 'Mật khẩu phải có ít nhất 4 ký tự.', true); return; }
+        if (a.length < 6) { altMsg($('pwMsg'), 'Mật khẩu phải có ít nhất 6 ký tự.', true); return; }
         if (a !== b) { altMsg($('pwMsg'), 'Hai lần nhập không giống nhau.', true); return; }
         $('pwSave').disabled = true; altMsg($('pwMsg'), 'Đang lưu…');
-        try { await callScript({ action: 'passChange', pass: a }); sync.token = a; sync.def = false; saveSync(); syncEls.token.value = a; pwClose(); showToast('Đã đổi mật khẩu. Lần sau đăng nhập bằng mật khẩu mới.'); }
+        try { const wasDef = !!sync.def; await callScript({ action: 'passChange', pass: a }); sync.token = a; sync.def = false; saveSync(); syncEls.token.value = a; pwClose(); showToast('Đã đổi mật khẩu. Lần sau đăng nhập bằng mật khẩu mới.'); if (wasDef) { pullSync(true); loadFin(true); } }
         catch (error) { $('pwSave').disabled = false; altMsg($('pwMsg'), String(error && error.message || error).replace(/^Không được lưu: /, ''), true); }
       });
       let usersData = [];
@@ -4688,8 +4739,8 @@
           applyRole(); resetForm(); render(); refreshSyncStatus();
           if (sync.role === 'admin' && window.Notification && Notification.permission === 'default') { try { Notification.requestPermission(); } catch (_) { /* bỏ qua */ } }
           setSyncMessage(`Đã đăng nhập với quyền ${sync.role === 'admin' ? (sync.mgr ? 'quản lý' : 'quản trị') : sync.role === 'entry' ? 'nhập liệu' : 'chỉ xem'}. Đang tải số liệu…`, false);
-          if (sync.def) setTimeout(() => pwOpenModal(true), 300);
-          await pullSync(true);
+          if (sync.def) { setTimeout(() => pwOpenModal(true), 300); setSyncMessage('Bạn đang dùng mật khẩu tạm. Hãy đổi mật khẩu để bắt đầu dùng app.', true); }
+          else await pullSync(true);
         } catch (error) {
           sync.role = ''; sync.token = isAuthError(error) ? '' : sync.token; saveSync(); applyRole(); setSyncStatus('Chưa đăng nhập', 'error');
           setSyncMessage(isAuthError(error) ? 'Mật khẩu không đúng.' : `Không kết nối được: ${error.message}`, true);
