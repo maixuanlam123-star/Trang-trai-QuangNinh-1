@@ -256,6 +256,8 @@
     @media (max-width: 1150px) { .alert-fields { grid-template-columns: 1fr 1fr; } }
     @media (max-width: 620px) { .alert-fields { grid-template-columns: 1fr 1fr; } .alert-settings { padding: 16px; } }
     body.locked .data-only, body.locked .logged-only { display: none !important; }
+    body.is-def #syncRefreshButton, body.is-def #syncAllButton, body.is-def #accessOpen, body.is-def #usersOpen { display: none !important; }
+    body.is-def #pwOpen, body.is-def #logoutButton { display: inline-flex !important; }
     body:not(.is-admin) .admin-only { display: none !important; }
     body.is-admin .viewer-only { display: none !important; }
     body.is-mgr #accessOpen, body.is-mgr #usersOpen { display: none !important; }
@@ -931,7 +933,7 @@
       </div>
     </section>
     <button type="button" class="button button-primary" id="pwaInstall" hidden style="margin:10px 0 0;width:100%">📲 Cài app vào màn hình chờ</button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 09/12/2026-a<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 09/12/2026-b<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -2118,7 +2120,7 @@
       function loadFinCache() { try { const c = JSON.parse(localStorage.getItem(FIN_KEY)); if (c && Array.isArray(c.sales)) fin = { ...fin, ...c, loaded: true }; } catch (_) { /* bỏ qua */ } }
       function clearFin() { fin = { sales: [], chi: [], thu: [], holders: [], loaded: false, error: '' }; try { localStorage.removeItem(FIN_KEY); } catch (_) { /* bỏ qua */ } }
       async function loadFin(fresh) {
-        if (!syncReady() || !sync.role || isEntry()) return;
+        if (!syncReady() || !sync.role || isEntry() || sync.def) return;
         if (finBusy) { finAgain = true; finAgainFresh = finAgainFresh || !!fresh; return; }
         finBusy = true;
         try {
@@ -3342,7 +3344,7 @@
       function loadLabCache() { try { const c = JSON.parse(localStorage.getItem(LAB_KEY)); if (c && Array.isArray(c.items)) lab = { ...lab, items: c.items, loaded: true }; } catch (_) { /* bỏ qua */ } }
       function clearLab() { lab = { items: [], loaded: false, error: '' }; labDrafts = []; try { localStorage.removeItem(LAB_KEY); } catch (_) { /* bỏ qua */ } }
       async function loadLab() {
-        if (!syncReady() || !sync.role || isEntry()) return;
+        if (!syncReady() || !sync.role || isEntry() || sync.def) return;
         if (labBusy) { labAgain = true; return; }
         labBusy = true;
         try {
@@ -4519,9 +4521,9 @@
       let formRoleSeen = '__none__';
       function applyRole() {
         const cls = document.body.classList;
-        cls.toggle('locked', !sync.role); cls.toggle('is-admin', sync.role === 'admin'); cls.toggle('is-mgr', !!sync.mgr); cls.toggle('is-viewer', sync.role === 'viewer'); cls.toggle('is-entry', sync.role === 'entry'); cls.toggle('has-menu', !!sync.role && sync.role !== 'entry');
+        cls.toggle('locked', !sync.role || !!sync.def); cls.toggle('is-def', !!sync.def); cls.toggle('is-admin', sync.role === 'admin'); cls.toggle('is-mgr', !!sync.mgr); cls.toggle('is-viewer', sync.role === 'viewer'); cls.toggle('is-entry', sync.role === 'entry'); cls.toggle('has-menu', !!sync.role && sync.role !== 'entry');
         els.storageNote.textContent = roleLabel();
-        if (curView !== 'main' && (!sync.role || isEntry())) { curView = 'main'; reportOn = false; ['view-report', 'view-sales', 'view-fin', 'view-lab', 'view-tc'].forEach(c => document.body.classList.remove(c)); paintNav(); setMenu(false); }
+        if (curView !== 'main' && (!sync.role || isEntry() || sync.def)) { curView = 'main'; reportOn = false; ['view-report', 'view-sales', 'view-fin', 'view-lab', 'view-tc'].forEach(c => document.body.classList.remove(c)); paintNav(); setMenu(false); }
         if (isAdmin() && $('fDate') && !$('fDate').value) $('fDate').value = serverToday();
         if (!sync.role) setMenu(true); else if (formRoleSeen !== sync.role) setMenu(false);
         setSyncOpen(!sync.role);   // chưa đăng nhập thì mở sẵn khung đăng nhập; đã đăng nhập thì thu gọn
@@ -4534,7 +4536,7 @@
       function loadSync() {
         try {
           const saved = JSON.parse(localStorage.getItem(SYNC_KEY));
-          if (saved && typeof saved === 'object') sync = { urlCustom: !!saved.urlCustom, url: String(saved.url || ''), token: String(saved.token || ''), role: ['admin', 'viewer', 'entry'].includes(saved.role) ? saved.role : '', mgr: !!saved.mgr, name: String(saved.name || ''), today: String(saved.today || ''), flockPending: !!saved.flockPending, pending: saved.pending && typeof saved.pending === 'object' ? saved.pending : {} };
+          if (saved && typeof saved === 'object') sync = { urlCustom: !!saved.urlCustom, url: String(saved.url || ''), token: String(saved.token || ''), role: ['admin', 'viewer', 'entry'].includes(saved.role) ? saved.role : '', mgr: !!saved.mgr, def: !!saved.def, name: String(saved.name || ''), today: String(saved.today || ''), flockPending: !!saved.flockPending, pending: saved.pending && typeof saved.pending === 'object' ? saved.pending : {} };
         } catch (_) { /* dùng cấu hình mặc định */ }
         if (!sync.token) sync.role = '';
         if (!sync.url && DEFAULT_SYNC_URL) sync.url = DEFAULT_SYNC_URL;
@@ -4638,7 +4640,7 @@
 
       // Tải số liệu mới nhất từ Sheet để mọi máy thấy giống nhau
       async function pullSync(manual) {
-        if (pulling || syncing || !syncReady() || !sync.role) return;
+        if (pulling || syncing || !syncReady() || !sync.role || sync.def) return;
         pulling = true;
         try {
           if (Object.keys(sync.pending).length) await flushSync();
@@ -4697,7 +4699,7 @@
         if (a.length < 6) { altMsg($('pwMsg'), 'Mật khẩu phải có ít nhất 6 ký tự.', true); return; }
         if (a !== b) { altMsg($('pwMsg'), 'Hai lần nhập không giống nhau.', true); return; }
         $('pwSave').disabled = true; altMsg($('pwMsg'), 'Đang lưu…');
-        try { const wasDef = !!sync.def; await callScript({ action: 'passChange', pass: a }); sync.token = a; sync.def = false; saveSync(); syncEls.token.value = a; pwClose(); showToast('Đã đổi mật khẩu. Lần sau đăng nhập bằng mật khẩu mới.'); if (wasDef) { pullSync(true); loadFin(true); } }
+        try { const wasDef = !!sync.def; await callScript({ action: 'passChange', pass: a }); sync.token = a; sync.def = false; saveSync(); syncEls.token.value = a; pwClose(); showToast('Đã đổi mật khẩu. Lần sau đăng nhập bằng mật khẩu mới.'); if (wasDef) { applyRole(); render(); setSyncMessage('Đã đổi mật khẩu. Đang tải số liệu…', false); pullSync(true); loadFin(true); loadLab(); } }
         catch (error) { $('pwSave').disabled = false; altMsg($('pwMsg'), String(error && error.message || error).replace(/^Không được lưu: /, ''), true); }
       });
       let usersData = [];
@@ -4739,7 +4741,7 @@
           applyRole(); resetForm(); render(); refreshSyncStatus();
           if (sync.role === 'admin' && window.Notification && Notification.permission === 'default') { try { Notification.requestPermission(); } catch (_) { /* bỏ qua */ } }
           setSyncMessage(`Đã đăng nhập với quyền ${sync.role === 'admin' ? (sync.mgr ? 'quản lý' : 'quản trị') : sync.role === 'entry' ? 'nhập liệu' : 'chỉ xem'}. Đang tải số liệu…`, false);
-          if (sync.def) { setTimeout(() => pwOpenModal(true), 300); setSyncMessage('Bạn đang dùng mật khẩu tạm. Hãy đổi mật khẩu để bắt đầu dùng app.', true); }
+          if (sync.def) { clearFin(); clearLab(); applyRole(); render(); setTimeout(() => pwOpenModal(true), 300); setSyncMessage('Bạn đang dùng mật khẩu tạm. Hãy đổi mật khẩu để bắt đầu dùng app.', true); }
           else await pullSync(true);
         } catch (error) {
           sync.role = ''; sync.token = isAuthError(error) ? '' : sync.token; saveSync(); applyRole(); setSyncStatus('Chưa đăng nhập', 'error');
@@ -4767,7 +4769,9 @@
       document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pullSync(); });
       window.addEventListener('online', () => pullSync());
 
-      loadFinCache(); loadLabCache(); loadState(); resetForm(); render(); loadSync(); restoreNav(); pullSync();
+      loadFinCache(); loadLabCache(); loadState(); resetForm(); render(); loadSync();
+      if (sync.def) { clearFin(); clearLab(); state = { version: DATA_VERSION, initialFlock: 0, records: [], alerts: { ...DEFAULT_ALERTS } }; applyRole(); render(); setSyncMessage('Bạn đang dùng mật khẩu tạm. Hãy đổi mật khẩu để bắt đầu dùng app.', true); setTimeout(() => pwOpenModal(true), 400); }
+      restoreNav(); pullSync();
       // nút cài app (trình duyệt cho phép cài thì mới hiện)
       let pwaEvt = null;
       window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); pwaEvt = e; if (window.matchMedia('(pointer: coarse)').matches) $('pwaInstall').hidden = false; });   // chỉ gợi ý cài trên điện thoại/máy tính bảng; máy tính vẫn cài được từ biểu tượng trên thanh địa chỉ
