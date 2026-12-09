@@ -935,7 +935,7 @@
       </div>
     </section>
     <button type="button" class="button button-primary" id="pwaInstall" hidden style="margin:10px 0 0;width:100%">📲 Cài app vào màn hình chờ</button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 10/12/2026-b<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 10/12/2026-c<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -4582,15 +4582,18 @@
         else setSyncStatus(roleLabel(), 'ok');
       }
       function rowPayload(row) { return { date: row.date, whiteEggs: safeNumber(row.whiteEggs), redEggs: safeNumber(row.redEggs), brokenEggs: safeNumber(row.brokenEggs), huyEggs: safeNumber(row.huyEggs), deaths: safeNumber(row.deaths), notes: String(row.notes || '').slice(0, 240) }; }
-      const READ_ACTIONS = { list: 1, finList: 1, labList: 1, subs: 1, usersList: 1, accessLog: 1, labFile: 1, ping: 1 };
+      // Thao tác chỉ ĐỌC (gửi lại không sợ ghi trùng). Máy chủ chạy xong trong 1–5 giây, nhưng đôi khi Google giữ kết quả trả về rất lâu:
+      // chờ tối đa 15 giây rồi GỬI LẠI một lần (lần gửi lại thường về ngay), thay vì đứng chờ 60 giây rồi báo lỗi.
+      const READ_ACTIONS = { list: 1, finList: 1, labList: 1, subs: 1, usersList: 1, accessLog: 1, labFile: 1, ping: 1, login: 1, diag: 1 };
       async function callScript(payload, retried) {
-        const ac = typeof AbortController === 'function' ? new AbortController() : null, timer = ac ? setTimeout(() => ac.abort(), 60000) : 0;
+        const rd = !!READ_ACTIONS[payload.action] && payload.action !== 'labFile' && payload.action !== 'diag';
+        const ac = typeof AbortController === 'function' ? new AbortController() : null, timer = ac ? setTimeout(() => ac.abort(), rd && !retried ? 15000 : 60000) : 0;
         let data;
         try {
           const response = await fetch(sync.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ token: sync.token, dev: DEVICE.dev, did: DEVICE.did, ...payload }), signal: ac ? ac.signal : undefined });
           data = await response.json();
         } catch (error) {
-          const net = !(error && error.name === 'AbortError') && !(error instanceof SyntaxError);
+          const net = !(error instanceof SyntaxError) && (rd || !(error && error.name === 'AbortError'));   // đọc: hết 15 giây cũng gửi lại
           // Lỗi mạng ("Failed to fetch"): sóng yếu, đổi Wi-Fi/4G, hoặc Google đang bận. Chỉ ĐỌC số liệu thì tự thử lại một lần (ghi thì không, tránh ghi trùng).
           if (net && !retried && READ_ACTIONS[payload.action]) { if (timer) clearTimeout(timer); await new Promise(r => setTimeout(r, 1500)); return callScript(payload, true); }
           throw new Error(error && error.name === 'AbortError' ? 'Google phản hồi quá lâu (quá 60 giây). Hãy thử lại.' : (error instanceof SyntaxError ? 'Google trả về trang lỗi (có thể đang bận hoặc cần triển khai lại). Hãy thử lại sau vài giây.' : 'Không kết nối được máy chủ Google (mạng chập chờn hoặc Google đang bận). App sẽ tự thử lại.'));
