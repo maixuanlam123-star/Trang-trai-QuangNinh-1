@@ -691,26 +691,50 @@
     .m-only { display: none; }
     /* Sổ xuất hàng trên ĐIỆN THOẠI: thẻ  ┌ 09/12 T4 ──────── 92.000.000 ┐  │ Trắng 36.800 × 2.500 = … │ Đỏ 405 × 1.700 = … │  └ Vỡ 65 ────── Sửa ┘ */
     @media (max-width: 640px) {
-      .sales-book .table-wrap { overflow: visible; border: 0; background: none; }
-      .sales-book table, .sales-book tbody { display: block; width: 100%; min-width: 0 !important; }
-      .sales-book thead { display: none; }
-      .sales-book tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "d t" "w r" "b x"; gap: 5px 8px; padding: 10px 12px; margin-bottom: 8px; border: 1px solid #eadfd2; border-radius: 14px; background: #fffdf9 !important; }
-      .sales-book tbody tr.nop { border-color: #f1b9ad; background: #fff6f3 !important; }
-      .sales-book tbody td { display: block !important; border: 0 !important; padding: 0 !important; background: none !important; text-align: left; white-space: nowrap; }
-      .sales-book .m-only { display: inline; }
-      .sales-book tbody td.number { text-align: left !important; } .sales-book tbody td.s-t { text-align: right !important; }
-      .sales-book td.s-hp { display: none !important; }
-      .sales-book td.s-date { grid-area: d; font-weight: 800; font-size: 1rem; } .sales-book td.s-date .hide-s { display: inline !important; }
-      .sales-book .m-wd { margin-left: 6px; color: var(--muted); font-weight: 600; font-size: .78rem; }
-      .sales-book td.s-t { grid-area: t; text-align: right; font-weight: 800; font-size: 1rem; }
-      .sales-book tr.nop td.s-t { color: #c0392b; font-size: .9rem; } .sales-book .m-part { display: block; font-size: .72rem; color: var(--muted); font-weight: 600; }
-      .sales-book td.s-w, .sales-book td.s-r { font-weight: 800; font-size: 1rem; padding: 6px 8px !important; border-radius: 10px; white-space: normal; }
-      .sales-book td.s-w { grid-area: w; background: #fff7d6 !important; } .sales-book td.s-r { grid-area: r; background: #fdeceb !important; }
-      .sales-book td.s-w::before, .sales-book td.s-r::before, .sales-book td.s-b::before { content: attr(data-l); display: block; font-size: .72rem; font-weight: 600; color: var(--muted); }
-      .sales-book td.s-b::before { display: inline; margin-right: 5px; }
-      .sales-book .m-sub { display: block; font-size: .74rem; font-weight: 600; color: var(--muted); line-height: 1.35; } .sales-book .m-sub b { color: var(--text, #2b2118); font-weight: 700; } .sales-book .m-q { font-size: .78rem; font-weight: 600; color: var(--muted); } .sales-book .m-np { color: #c0392b; font-style: normal; font-weight: 700; }
-      .sales-book td.s-b { grid-area: b; align-self: center; font-weight: 700; font-size: .9rem; } .sales-book td.s-b.m-zero { color: var(--muted); font-weight: 600; }
-      .sales-book td.s-act { grid-area: x; justify-self: end; } .sales-book td.s-act button { display: inline-block !important; width: auto !important; }
+      .sales-day .table-wrap { overflow: visible; border: 0; background: none; }
+      .sales-day table, .sales-day tbody { display: block; width: 100%; min-width: 0 !important; }
+      .sales-day thead { display: none; }
+      .sales-day tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "d t" "w r" "b x"; gap: 5px 8px; padding: 10px 12px; margin-bottom: 8px; border: 1px solid #eadfd2; border-radius: 14px; background: #fffdf9 !important; }
+      .sales-day tbody tr.nop { border-color: #f1b9ad; background: #fff6f3 !important; }
+      .sales-day tbody td { display: block !important; border: 0 !important; padding: 0 !important; background: none !important; text-align: left; white-space: nowrap; }
+      .sales-day .m-only { display: inline; } .sales-day .m-dash { display: none; } .sales-day td.s-t.s-noqty { color: var(--muted); font-weight: 700; }
+      .sales-day tbody td.number { text-align: left !important; } .sales-day tbody td.s-t { text-align: right !important; }
+      .sales-day td.s-hp { display: none !important; }
+      .sales-day td.s-date { grid-area: d; font-weight: 800; font-size: 1rem; } .sales-day td.s-date .hide-s { display: inline !important; }
+      .sales-day .m-wd { margin-left: 6px; color: var(--muted); font-weight: 600; font-size: .78rem; }
+      .sales-day td.s-t { grid-area: t; text-align: right; font-weight: 800; font-size: 1rem; }
+      .sales-day tr.nop td.s-t { color: #c0392b; font-size: .9rem; } .sales-day .m-part { display: block; font-size: .72rem; color: var(--muted); font-weight: 600; }
+      .sales-day td.s-w, .sales-day td.s-r { font-weight: 800; font-size: 1rem; padding: 6px 8px !important; border-radius: 10px; white-space: normal; }
+      .sales-day td.s-w { grid-area: w; background: #fff7d6 !important; } .sales-day td.s-r { grid-area: r; background: #fdeceb !important; }
+      .sales-day td.s-w::before, .sales-day td.s-r::before, .sales-day td.s-b::before { content: attr(data-l); display: block; font-size: .72rem; font-weight: 600; color: var(--muted); }
+      .sales-day td.s-b::before { display: inline; margin-right: 5px; }
+      .sales-day .m-sub { display: block; font-size: .74rem; font-weight: 600; color: var(--muted); line-height: 1.35; } .sales-day .m-sub b { color: var(--text, #2b2118); font-weight: 700; } .sales-day .m-q { font-size: .78rem; font-weight: 600; color: var(--muted); } .sales-day .m-np { color: #c0392b; font-style: normal; font-weight: 700; }
+      .sales-day td.s-b { grid-area: b; align-self: center; font-weight: 700; font-size: .9rem; } .sales-day td.s-b.m-zero { color: var(--muted); font-weight: 600; }
+      .sales-day td.s-act { grid-area: x; justify-self: end; } .sales-day td.s-act button { display: inline-block !important; width: auto !important; }
+    }
+    /* Xuất hàng theo đợt trên ĐIỆN THOẠI: thẻ  ┌ Đợt 12 ────────── 1.703.060.000 ┐ 18/11 → nay │ Trắng 762.374 · TB 2.214 │ Đỏ 8.803 · TB 1.700 │ Ghi thu · Sửa */
+    @media (max-width: 640px) {
+      #periodCard .table-wrap { overflow: visible; border: 0; background: none; }
+      #periodCard table, #periodCard tbody, #periodCard tfoot { display: block; width: 100%; min-width: 0 !important; }
+      #periodCard thead { display: none; }
+      #periodCard tbody tr:not(.per-edit), #periodCard tfoot tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "n m" "g g" "wq rq" "wp rp" "v a"; gap: 0 8px; padding: 10px 12px; margin-bottom: 8px; border: 1px solid #eadfd2; border-radius: 14px; background: #fffdf9; }
+      #periodCard tfoot tr { background: #f8ead2; border-color: #ead3ad; grid-template-areas: "n m" "wq rq" "wp rp"; }
+      #periodCard tbody tr:not(.per-edit) td, #periodCard tfoot td { display: block !important; border: 0 !important; padding: 0 !important; background: none !important; text-align: left !important; white-space: nowrap; font-size: .92rem !important; }
+      #periodCard tr:not(.per-edit) td:nth-child(1) { grid-area: n; font-size: 1rem !important; align-self: center; }
+      #periodCard tr:not(.per-edit) td.per-range { grid-area: g; color: var(--muted); font-size: .82rem !important; margin: 1px 0 6px; } #periodCard tr:not(.per-edit) td.per-range .hide-s { display: inline !important; } #periodCard tr:not(.per-edit) td.per-range .per-arrow { display: inline !important; margin: 0 4px !important; line-height: 1 !important; }
+      #periodCard tfoot td:nth-child(2) { display: none !important; }
+      #periodCard tr:not(.per-edit) td.pm { grid-area: m; text-align: right !important; font-weight: 800; font-size: 1rem !important; align-self: center; } #periodCard tr:not(.per-edit) td.pm::after { content: " đ"; }
+      #periodCard tr:not(.per-edit) td.pw, #periodCard tr:not(.per-edit) td.pwv, #periodCard tr:not(.per-edit) td.pr, #periodCard tr:not(.per-edit) td.prv { display: flex !important; justify-content: space-between; gap: 6px; padding: 3px 8px !important; font-variant-numeric: tabular-nums; }
+      #periodCard tr:not(.per-edit) td.pw { grid-area: wq; background: #fff7d6 !important; border-radius: 10px 10px 0 0; font-weight: 800; padding-top: 6px !important; } #periodCard tr:not(.per-edit) td.pwv { grid-area: wp; background: #fff7d6 !important; border-radius: 0 0 10px 10px; padding-bottom: 6px !important; }
+      #periodCard tr:not(.per-edit) td.pr { grid-area: rq; background: #fdeceb !important; border-radius: 10px 10px 0 0; font-weight: 800; padding-top: 6px !important; } #periodCard tr:not(.per-edit) td.prv { grid-area: rp; background: #fdeceb !important; border-radius: 0 0 10px 10px; padding-bottom: 6px !important; }
+      #periodCard tr:not(.per-edit) td.pw::before { content: "Trắng (quả)"; } #periodCard tr:not(.per-edit) td.pr::before { content: "Đỏ (quả)"; } #periodCard tr:not(.per-edit) td.pwv::before, #periodCard tr:not(.per-edit) td.prv::before { content: "Giá TB (đ)"; }
+      #periodCard tr:not(.per-edit) td.pw::before, #periodCard tr:not(.per-edit) td.pr::before, #periodCard tr:not(.per-edit) td.pwv::before, #periodCard tr:not(.per-edit) td.prv::before { font-size: .72rem; font-weight: 600; color: var(--muted); align-self: center; }
+      #periodCard tr:not(.per-edit) td.viewer-only { grid-area: v; align-self: center; margin-top: 8px; } #periodCard tr:not(.per-edit) td.viewer-only:empty { display: none !important; }
+      #periodCard tr:not(.per-edit) td.row-act { grid-area: a; justify-self: end; margin-top: 8px; display: flex !important; gap: 6px; } #periodCard tr:not(.per-edit) td.row-act button { display: inline-block !important; width: auto !important; margin: 0 !important; padding: 6px 12px !important; font-size: .86rem !important; }
+      /* giữ đúng quyền: người xem không thấy nút quản trị, quản trị không thấy nhãn của người xem */
+      body:not(.is-admin) #periodCard .admin-only, body.is-admin #periodCard .viewer-only, body:not(.is-admin) .sales-day .admin-only { display: none !important; }
+      #periodCard tr.per-edit { display: block; padding: 10px 12px; margin-bottom: 8px; border: 2px solid #e0a46b; border-radius: 14px; background: #fffaf2; }
+      #periodCard tr.per-edit td { display: block; border: 0; padding: 3px 0 !important; text-align: left; } #periodCard tr.per-edit td.hide-s { display: none; }
     }
     /* Lịch sử nhập liệu trên ĐIỆN THOẠI: mỗi ngày một thẻ gọn, đủ số liệu, không phải vuốt ngang
        ┌ 09/12/2026 · 42 tuần ─────────── 95,1% ┐
@@ -999,7 +1023,7 @@
       </div>
     </section>
     <button type="button" class="button button-primary" id="pwaInstall" hidden style="margin:10px 0 0;width:100%">📲 Cài app vào màn hình chờ</button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 10/12/2026-n<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 10/12/2026-o<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -1102,7 +1126,7 @@
         <p class="alt-note" id="priceMsg" style="margin-top:8px" hidden></p>
         </div>
       </article>
-      <article class="card rep-card sales-book">
+      <article class="card rep-card sales-book sales-day">
         <div class="card-head"><h2>Sổ xuất hàng theo ngày</h2><span id="salesCount"></span></div>
         <div class="table-wrap"><table class="alt-table"><thead><tr><th>Ngày</th><th class="number">Trứng trắng</th><th class="number">Giá</th><th class="number hide-s">Trứng đỏ</th><th class="number hide-s">Giá đỏ</th><th class="number hide-s">Trứng vỡ</th><th class="number">Thành tiền</th><th class="admin-only"></th></tr></thead><tbody id="salesBody"></tbody></table></div>
         <div class="pager" id="salesPager"></div>
@@ -2447,8 +2471,8 @@
         $('salesBody').innerHTML = shown.map(r => {
           const nf = n => numberFormat.format(n), wd = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][new Date(r.date + 'T00:00:00Z').getUTCDay()];
           // Trên điện thoại (≤ 640 px) mỗi ngày là một thẻ: ngày · thành tiền / Trắng (số quả × giá = tiền) / Đỏ (…) / Vỡ · Sửa – đủ thông tin, không vuốt ngang
-          const sub = (q, pr, m) => q ? (pr ? `× ${nf(pr)} đ<br>= <b>${nf(m)} đ</b>` : '<em class="m-np">chưa có giá</em>') : '';
-          return `<tr class="${r.noPrice ? 'nop' : ''}"><td class="s-date">${dmyS(r.date)}<small class="m-only m-wd">${wd}</small></td><td class="number s-w" data-l="Trắng">${nf(r.qty)}<span class="m-only m-q"> quả</span><small class="m-only m-sub">${sub(r.qty, r.price, r.wMoney)}</small></td><td class="number s-hp">${r.price ? nf(r.price) : '—'}</td><td class="number hide-s s-r" data-l="Đỏ">${r.red ? nf(r.red) + '<span class="m-only m-q"> quả</span>' : '—'}<small class="m-only m-sub">${sub(r.red, r.redPrice, r.rMoney)}</small></td><td class="number hide-s s-hp">${r.redPrice ? nf(r.redPrice) : '—'}</td><td class="number hide-s s-b${r.broken ? '' : ' m-zero'}" data-l="Vỡ">${r.broken ? nf(r.broken) : '—'}</td><td class="number tot s-t">${r.noPrice ? 'Chưa có giá' : nf(r.total)}${r.noPrice ? '' : '<span class="m-only"> đ</span>'}${r.noPrice && r.total ? `<small class="m-only m-part">đã tính ${nf(r.total)} đ</small>` : ''}</td><td class="row-act admin-only s-act"><button type="button" data-sa="edit" data-d="${r.date}">Sửa</button></td></tr>`;
+          const sub = (q, pr, m) => pr ? (q ? `× ${nf(pr)} đ<br>= <b>${nf(m)} đ</b>` : `Giá <b>${nf(pr)} đ</b>`) : '<em class="m-np">chưa có giá</em>';   // có giá thì luôn hiện giá; chưa có thì báo
+          return `<tr class="${r.noPrice ? 'nop' : ''}"><td class="s-date">${dmyS(r.date)}<small class="m-only m-wd">${wd}</small></td><td class="number s-w" data-l="Trắng">${nf(r.qty)}<span class="m-only m-q"> quả</span><small class="m-only m-sub">${sub(r.qty, r.price, r.wMoney)}</small></td><td class="number s-hp">${r.price ? nf(r.price) : '—'}</td><td class="number hide-s s-r" data-l="Đỏ">${r.red ? nf(r.red) : '<span class="m-dash">—</span><span class="m-only">0</span>'}<span class="m-only m-q"> quả</span><small class="m-only m-sub">${sub(r.red, r.redPrice, r.rMoney)}</small></td><td class="number hide-s s-hp">${r.redPrice ? nf(r.redPrice) : '—'}</td><td class="number hide-s s-b${r.broken ? '' : ' m-zero'}" data-l="Vỡ">${r.broken ? nf(r.broken) : '—'}</td><td class="number tot s-t${!r.qty && !r.red ? ' s-noqty' : ''}">${r.noPrice ? 'Chưa có giá' : nf(r.total)}${r.noPrice ? '' : '<span class="m-only"> đ</span>'}${!r.qty && !r.red ? '<small class="m-only m-part">chưa có số lượng</small>' : ''}${r.noPrice && r.total ? `<small class="m-only m-part">đã tính ${nf(r.total)} đ</small>` : ''}</td><td class="row-act admin-only s-act"><button type="button" data-sa="edit" data-d="${r.date}">Sửa</button></td></tr>`;
         }).join('') || '<tr><td colspan="8" class="alt-note">Chưa có số liệu xuất hàng.</td></tr>';
         $('salesPager').innerHTML = pagerHtml(salesPage, pages, list.length);
       }
