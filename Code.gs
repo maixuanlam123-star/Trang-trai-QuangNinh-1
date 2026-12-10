@@ -46,7 +46,7 @@ const ENTRIES = {
 };
 const DEFAULT_PASS = 'admin';
 const APP_URL = 'https://maixuanlam123-star.github.io/Trang-trai-QuangNinh-1/';
-const SERVER_VERSION = '10/12/2026-c';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
+const SERVER_VERSION = '10/12/2026-d';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
 const DEFAULT_FLOCK = 38950;   // Số gà đầu kỳ mặc định khi chưa ai lưu
 
 const ROLE_KEYS = ['admin', 'mgr', 'viewer', 'entry'];
@@ -156,7 +156,7 @@ const TZ_VN = 'Asia/Ho_Chi_Minh';
 // Đọc Google Sheet rất chậm (vài giây), nên kết quả đọc được nhớ lại ~45 giây và dùng chung cho mọi người.
 // Mỗi lần ai đó GHI (qua app) thì đổi "đời" bộ nhớ đệm -> mọi người thấy số mới ngay.
 // Nếu bạn sửa thẳng trong Google Sheet, app sẽ thấy sau tối đa ~45 giây.
-const CACHE_SECONDS = 600;   // 10 phút: an toàn vì mọi lần ghi (qua app hoặc sửa tay trong Sheet – onEdit) đều đổi "đời" nên dữ liệu cũ không bao giờ được dùng lại
+const CACHE_SECONDS = 21600;   // 6 giờ (tối đa của Google). An toàn vì mọi lần ghi (qua app, hoặc sửa tay trong Sheet → onEdit) đều đổi "đời" (gen) nên dữ liệu cũ không bao giờ được dùng lại. Trước 10/12-d là 10 phút → mở app sau 10 phút luôn phải dựng lại sổ Trang trại (3–4 giây).
 function cacheGen_() {
   try {
     const c = CacheService.getScriptCache(); let g = c.get('gen');
