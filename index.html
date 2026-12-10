@@ -816,7 +816,8 @@
     .rev-fields input { width: 100%; box-sizing: border-box; min-width: 0; }
     .alt-table .row-act button.rev { white-space: nowrap; }
     .diag-body { font-size: .9rem; } .diag-body table { width: 100%; border-collapse: collapse; } .diag-body td { padding: 6px 4px; border-top: 1px solid #f0e2d0; vertical-align: top; } .diag-body td.ms { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; } .diag-body .slow { color: #b3261e; font-weight: 700; }
-    .k-egg { color: var(--text, #2b2118); font-weight: 800; } .k-eggd { color: var(--muted); font-size: .92em; white-space: nowrap; }
+    .k-eggday { display: block; font-size: .86em; margin-top: -1px; } .k-egg { display: block; margin-top: 6px; color: var(--text, #2b2118); font-weight: 800; } .k-eggl { display: block; white-space: nowrap; color: var(--text, #2b2118); } .k-eggl b { font-variant-numeric: tabular-nums; } .k-eggd { color: var(--muted); font-size: .92em; white-space: nowrap; }
+    .k-dot { display: inline-block; width: .62em; height: .62em; border-radius: 50%; margin-right: 5px; vertical-align: .05em; border: 1px solid #c9b8a4; } .k-dot.w { background: #fffdf6; } .k-dot.r { background: #c0392b; border-color: #c0392b; }
     .se-err { color: #b3261e; background: #fdecea; font-weight: 600; }
     .rev-note { margin: 10px 0 0; font-size: .84rem; color: #7a5c00; background: #fff8e1; border-radius: 10px; padding: 8px 10px; }
     .rev-note:empty { display: none; }
@@ -942,7 +943,7 @@
       </div>
     </section>
     <button type="button" class="button button-primary" id="pwaInstall" hidden style="margin:10px 0 0;width:100%">📲 Cài app vào màn hình chờ</button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 10/12/2026-h<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 10/12/2026-i<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -4148,12 +4149,15 @@
         const laid = rated.filter(x => x.layingEggs > 0), l30e = l30.filter(x => x.layingEggs > 0), qn = n => numberFormat.format(Math.round(n));
         const topE = laid.length ? laid.reduce((m, x) => x.layingEggs > m.layingEggs ? x : m, laid[0]) : null;
         const lowE = l30e.length ? l30e.reduce((m, x) => x.layingEggs < m.layingEggs ? x : m, l30e[0]) : null;
-        const eggLine = (lb, x) => x ? `<br><b class="k-egg">${lb}: ${qn(x.layingEggs)} quả</b> <span class="k-eggd">(${dayMonth(x.date)} · ${dayTxt2(x.layingEggs)})</span>` : '';
-        const avgLine = l30e.length ? `<br><b class="k-egg">Trung bình: ${qn(meanOf(l30e.map(x => x.layingEggs)))} quả/ngày</b> <span class="k-eggd">(${dayTxt2(meanOf(l30e.map(x => x.layingEggs)))})</span>` : '';
-        const eggTip = ' · Số quả = trắng + vỡ + huỷ (như tỷ lệ đẻ, không gồm trứng đỏ)';
+        // tách TRẮNG / ĐỎ của đúng ngày đó (người dùng yêu cầu 10/12)
+        const wr = (w, r) => `<span class="k-eggl"><i class="k-dot w"></i>Trắng <b>${qn(w)}</b> quả <span class="k-eggd">· ${dayTxt2(w)}</span></span><span class="k-eggl"><i class="k-dot r"></i>Đỏ <b>${qn(r)}</b> quả <span class="k-eggd">· ${dayTxt2(r)}</span></span>`;
+        const eggLine = (lb, x) => x ? `<span class="k-egg">${lb}</span><span class="k-eggd k-eggday">Ngày ${formatDate(x.date)}</span>${wr(safeNumber(x.whiteEggs), safeNumber(x.redEggs))}` : '';
+        const avgOf = (lb, list) => list.length ? `<span class="k-egg">${lb}</span>${wr(meanOf(list.map(x => safeNumber(x.whiteEggs))), meanOf(list.map(x => safeNumber(x.redEggs))))}` : '';
+        const avgLine = avgOf('Trung bình mỗi ngày', l30e), avg7 = avgOf('Trung bình mỗi ngày', l7.filter(x => x.layingEggs > 0)), lastEggs = wr(safeNumber(last.whiteEggs), safeNumber(last.redEggs));
+        const eggTip = ' · Ngày nhiều / ít trứng nhất chọn theo trắng + vỡ + huỷ (như tỷ lệ đẻ); dưới ghi số trứng trắng và trứng đỏ của ngày đó';
         els.reportKpis.innerHTML =
-          box('#1f9d55', '#e3f6ea', 'Ngày mới nhất', pctText(last.rate), `Ngày ${formatDate(last.date)}`, 'Tỷ lệ đẻ của ngày cuối cùng có số liệu') +
-          box('#7a8594', '#eceff3', '7 ngày gần nhất', pctText(a7), `${l7.length} ngày: ${range(l7)}<br>${delta}`, 'Trung bình cộng tỷ lệ đẻ của 7 ngày gần nhất có số liệu') +
+          box('#1f9d55', '#e3f6ea', 'Ngày mới nhất', pctText(last.rate), `Ngày ${formatDate(last.date)}<span class="k-egg">Số trứng</span>${lastEggs}`, 'Tỷ lệ đẻ và số trứng trắng / đỏ của ngày cuối cùng có số liệu') +
+          box('#7a8594', '#eceff3', '7 ngày gần nhất', pctText(a7), `${l7.length} ngày: ${range(l7)}<br>${delta}${avg7}`, 'Trung bình cộng tỷ lệ đẻ và số trứng mỗi ngày của 7 ngày gần nhất có số liệu') +
           box('#8a5a2b', '#f7ece0', '30 ngày gần nhất', pctText(a30), `${l30.length} ngày: ${range(l30)}<br>${delta30}${avgLine}`, 'Trung bình cộng tỷ lệ đẻ của 30 ngày gần nhất có số liệu' + eggTip) +
           box('#b08400', '#fff6cc', 'Cao nhất cả quá trình', pctText(peak.rate), `Ngày ${formatDate(peak.date)}${eggLine('Nhiều trứng nhất', topE)}`, 'Ngày có tỷ lệ đẻ cao nhất trong toàn bộ số liệu đã nhập; ngày đẻ nhiều quả nhất cả quá trình' + eggTip) +
           box('#c0392b', '#ffe5df', 'Thấp nhất trong 30 ngày', pctText(low30.rate), `Ngày ${formatDate(low30.date)}${eggLine('Ít trứng nhất', lowE)}`, 'Ngày có tỷ lệ đẻ thấp nhất trong 30 ngày gần nhất; ngày đẻ ít quả nhất trong 30 ngày' + eggTip);
