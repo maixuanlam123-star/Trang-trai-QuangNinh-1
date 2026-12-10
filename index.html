@@ -1023,7 +1023,7 @@
       </div>
     </section>
     <button type="button" class="button button-primary" id="pwaInstall" hidden style="margin:10px 0 0;width:100%">📲 Cài app vào màn hình chờ</button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 10/12/2026-o<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 10/12/2026-p<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -2334,12 +2334,17 @@
       // ---------- trang Xuất hàng ----------
       let salesRowsMemo = null;
       function salesRows() {
-        if (salesRowsMemo && salesRowsMemo.g === finDataGen && salesRowsMemo.src === fin.sales && salesRowsMemo.n === (fin.sales || []).length) return salesRowsMemo.v;
-        const v = salesRowsBuild(); salesRowsMemo = { g: finDataGen, src: fin.sales, n: (fin.sales || []).length, v }; return v;
+        if (salesRowsMemo && salesRowsMemo.g === finDataGen && salesRowsMemo.src === fin.sales && salesRowsMemo.n === (fin.sales || []).length && salesRowsMemo.rec === state.records) return salesRowsMemo.v;
+        const v = salesRowsBuild(); salesRowsMemo = { g: finDataGen, src: fin.sales, n: (fin.sales || []).length, rec: state.records, v }; return v;
       }
       function salesRowsBuild() {
         const today = serverToday();
-        return fin.sales.filter(r => r.date <= today ? (r.qty > 0 || r.red > 0 || r.price > 0 || r.redPrice > 0) : (r.price > 0 || r.redPrice > 0)).sort((a, b) => a.date.localeCompare(b.date)).map(r => {
+        // Số trứng lấy NGAY từ số liệu trang trại app đang có (không phải chờ máy chủ đọc lại tab XUẤT HÀNG):
+        // ô số lượng ở sổ đang trống/0 mà trang trại đã có số của ngày đó -> dùng số của trang trại
+        const farm = {}; (state.records || []).forEach(x => { if (x && x.date) farm[x.date] = x; });
+        const withFarm = fin.sales.map(r => { const f = farm[r.date]; if (!f) return r; const w = safeNumber(f.whiteEggs), rd = safeNumber(f.redEggs);
+          return (!r.qty && w > 0) || (!r.red && rd > 0) ? { ...r, qty: r.qty || w, red: r.red || rd } : r; });
+        return withFarm.filter(r => r.date <= today ? (r.qty > 0 || r.red > 0 || r.price > 0 || r.redPrice > 0) : (r.price > 0 || r.redPrice > 0)).sort((a, b) => a.date.localeCompare(b.date)).map(r => {
           const w = r.qty * r.price, rd = r.red * r.redPrice;
           return { ...r, wMoney: w, rMoney: rd, total: w + rd, noPrice: (r.qty > 0 && !r.price) || (r.red > 0 && !r.redPrice) };
         });
@@ -4161,9 +4166,10 @@
         await finCall({ action: 'finClear', kind: finKind, row, old: { date: item.date || '', text: item.text || '', amount: item.amount } }, $('finMsg'), 'Đã xóa khoản này.');
       });
       // Tải lại phần đang xem khi Sheet đã đổi (gen khác) – không tải lại khi đang sửa dở
+      function altEditing() { return !!(finEditRow || salesEditDate || periodEdit !== null || (document.activeElement && document.activeElement.closest && document.activeElement.closest('#periodBody, #salesBody, #finForm'))); }
       function freshen() {
         const finView = curView === 'sales' || curView === 'fin' || curView === 'tc';
-        const editing = finEditRow || salesEditDate || periodEdit !== null || (document.activeElement && document.activeElement.closest && document.activeElement.closest('#periodBody, #salesBody, #finForm'));
+        const editing = altEditing();
         if (finView && !editing && (!fin.loaded || !srvGen || finGen !== srvGen)) loadFin();
         if (curView === 'lab' && $('labModal').hidden && !labBusyRead && (!lab.loaded || !srvGen || labGen !== srvGen)) loadLab();
       }
@@ -4850,7 +4856,7 @@
           showSrv(data.srv || '');
           const changed = JSON.stringify(subs) !== subsSig || recordsSignature(state.records) !== recordsSignature(records) || flock !== state.initialFlock || JSON.stringify(alerts) !== JSON.stringify(normalizeAlerts(state.alerts));
           state.records = records; state.initialFlock = flock; state.alerts = alerts; saveState(); saveSync();
-          if (changed) render();
+          if (changed) { render(); if ((curView === 'sales' || curView === 'fin' || curView === 'tc') && !altEditing()) renderAlt(); }
           promptSubs();
           refreshSyncStatus();
           if (!Object.keys(sync.pending).length) setSyncStatus(`Đã làm mới lúc ${nowTime()}`, 'ok');
