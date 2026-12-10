@@ -595,6 +595,7 @@
     .report-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
     @media (max-width: 1000px) { .report-kpis { display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x proximity; padding: 2px 2px 8px; margin: 0 -2px; scrollbar-width: none; } .report-kpis::-webkit-scrollbar { display: none; } .report-kpis .kpi { flex: 0 0 min(215px, 64%); scroll-snap-align: start; } }
     .k-ext { margin-top: 8px; padding-top: 8px; border-top: 1px dashed rgba(122, 104, 88, .28); display: grid; gap: 5px; font-size: .8rem; color: var(--muted); }
+    .k-extn { margin: 0; font-size: .74rem; line-height: 1.35; color: var(--muted); }
     .k-ext > div { display: grid; grid-template-columns: auto 1fr auto; gap: 6px; align-items: baseline; }
     .k-ext b { color: var(--text, #2b1f17); text-align: right; font-variant-numeric: tabular-nums; font-size: .82rem; }
     .k-ext small { font-size: .72rem; min-width: 34px; text-align: right; }
@@ -687,6 +688,60 @@
     .today-row .day-odd { display: block; text-align: right; margin-top: 1px; font-size: .78rem; line-height: 1.2; color: var(--muted); font-weight: 600; white-space: nowrap; }
     .link-btn { border: 0; background: none; color: var(--muted); font-size: .84rem; font-weight: 600; text-decoration: underline; padding: 6px 2px; cursor: pointer; }
     body.is-admin .logged-out-only, body.is-viewer .logged-out-only, body.is-entry .logged-out-only { display: none !important; }
+    .m-only { display: none; }
+    /* Sổ xuất hàng trên ĐIỆN THOẠI: thẻ  ┌ 09/12 T4 ──────── 92.000.000 ┐  │ Trắng 36.800 × 2.500 = … │ Đỏ 405 × 1.700 = … │  └ Vỡ 65 ────── Sửa ┘ */
+    @media (max-width: 640px) {
+      .sales-book .table-wrap { overflow: visible; border: 0; background: none; }
+      .sales-book table, .sales-book tbody { display: block; width: 100%; min-width: 0 !important; }
+      .sales-book thead { display: none; }
+      .sales-book tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "d t" "w r" "b x"; gap: 5px 8px; padding: 10px 12px; margin-bottom: 8px; border: 1px solid #eadfd2; border-radius: 14px; background: #fffdf9 !important; }
+      .sales-book tbody tr.nop { border-color: #f1b9ad; background: #fff6f3 !important; }
+      .sales-book tbody td { display: block !important; border: 0 !important; padding: 0 !important; background: none !important; text-align: left; white-space: nowrap; }
+      .sales-book .m-only { display: inline; }
+      .sales-book tbody td.number { text-align: left !important; } .sales-book tbody td.s-t { text-align: right !important; }
+      .sales-book td.s-hp { display: none !important; }
+      .sales-book td.s-date { grid-area: d; font-weight: 800; font-size: 1rem; } .sales-book td.s-date .hide-s { display: inline !important; }
+      .sales-book .m-wd { margin-left: 6px; color: var(--muted); font-weight: 600; font-size: .78rem; }
+      .sales-book td.s-t { grid-area: t; text-align: right; font-weight: 800; font-size: 1rem; }
+      .sales-book tr.nop td.s-t { color: #c0392b; font-size: .9rem; } .sales-book .m-part { display: block; font-size: .72rem; color: var(--muted); font-weight: 600; }
+      .sales-book td.s-w, .sales-book td.s-r { font-weight: 800; font-size: 1rem; padding: 6px 8px !important; border-radius: 10px; white-space: normal; }
+      .sales-book td.s-w { grid-area: w; background: #fff7d6 !important; } .sales-book td.s-r { grid-area: r; background: #fdeceb !important; }
+      .sales-book td.s-w::before, .sales-book td.s-r::before, .sales-book td.s-b::before { content: attr(data-l); display: block; font-size: .72rem; font-weight: 600; color: var(--muted); }
+      .sales-book td.s-b::before { display: inline; margin-right: 5px; }
+      .sales-book .m-sub { display: block; font-size: .74rem; font-weight: 600; color: var(--muted); line-height: 1.35; } .sales-book .m-sub b { color: var(--text, #2b2118); font-weight: 700; } .sales-book .m-q { font-size: .78rem; font-weight: 600; color: var(--muted); } .sales-book .m-np { color: #c0392b; font-style: normal; font-weight: 700; }
+      .sales-book td.s-b { grid-area: b; align-self: center; font-weight: 700; font-size: .9rem; } .sales-book td.s-b.m-zero { color: var(--muted); font-weight: 600; }
+      .sales-book td.s-act { grid-area: x; justify-self: end; } .sales-book td.s-act button { display: inline-block !important; width: auto !important; }
+    }
+    /* Lịch sử nhập liệu trên ĐIỆN THOẠI: mỗi ngày một thẻ gọn, đủ số liệu, không phải vuốt ngang
+       ┌ 09/12/2026 · 42 tuần ─────────── 95,1% ┐
+       │ Trắng 36.800 (122,7 dây)  Đỏ 405 (1,4 dây) │
+       │ Vỡ 65 · Huỷ 0 · Chết 0 · Còn 38.756        │
+       └ ghi chú … ───────────────── Sửa  Xóa ┘ */
+    @media (max-width: 640px) {
+      .history-card .table-wrap { overflow: visible; border: 0; background: none; }
+      .history-card table, .history-card tbody { display: block; width: 100%; min-width: 0 !important; }
+      .history-card thead { display: none; }
+      .history-card tbody tr { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-areas: "d d a p" "w w r r" "s1 s2 s3 s4" "n n n x"; column-gap: 8px; row-gap: 4px; padding: 10px 12px; margin-bottom: 8px; border: 1px solid #eadfd2; border-radius: 14px; background: #fffdf9; }
+      .history-card tbody tr:nth-child(even) { background: #fffdf9; }
+      .history-card tbody td { display: block; border: 0 !important; padding: 0 !important; text-align: left; white-space: nowrap; background: none !important; }
+      .history-card td.h-date { grid-area: d; font-weight: 800; font-size: .98rem; }
+      .history-card td.h-age { grid-area: a; color: var(--muted); font-size: .82rem; align-self: center; }
+      .history-card td.h-rate { grid-area: p; text-align: right; font-weight: 800; color: #1f7a45; }
+      .history-card td.h-rate.h-low { color: #c0392b; }
+      .history-card td.h-w { grid-area: w; } .history-card td.h-r { grid-area: r; }
+      .history-card td.h-w, .history-card td.h-r { text-align: left; font-size: 1.02rem; font-weight: 800; padding: 6px 8px !important; border-radius: 10px; }
+      .history-card td.h-w { background: #fff7d6 !important; } .history-card td.h-r { background: #fdeceb !important; }
+      .history-card td.h-w::before, .history-card td.h-r::before, .history-card td.h-s::before { content: attr(data-l); display: block; font-size: .72rem; font-weight: 600; color: var(--muted); }
+      .history-card td.h-w .day-odd, .history-card td.h-r .day-odd { display: inline; margin-left: 6px; text-align: left; font-size: .76rem; }
+      .history-card td.h-s { font-variant-numeric: tabular-nums; font-weight: 700; font-size: .9rem; text-align: left; }
+      .history-card td.h-s:nth-of-type(5) { grid-area: s1; } .history-card td.h-s:nth-of-type(6) { grid-area: s2; } .history-card td.h-s:nth-of-type(7) { grid-area: s3; } .history-card td.h-s:nth-of-type(8) { grid-area: s4; }
+      .history-card td.h-bad { color: #c0392b; }
+      .history-card td.note { grid-area: n; white-space: normal; color: var(--muted); font-size: .84rem; max-width: none; overflow: visible; }
+      .history-card td.note.h-nonote { display: none; }
+      .history-card td.h-act { grid-area: x; justify-self: end; align-self: end; }
+      .history-card td.h-act .table-action { gap: 4px; }
+      .history-card td.empty-row { grid-column: 1 / -1; }
+    }
     /* Lịch sử nhập liệu: số trứng căn phải thẳng cột với tiêu đề, số dây xuống dòng ngay dưới (nhỏ, căn phải) – thẳng hàng cả trên điện thoại */
     .day-col { white-space: nowrap; font-variant-numeric: tabular-nums; text-align: right; line-height: 1.25; } .day-col .day-odd { display: block; margin-top: 2px; text-align: right; color: var(--muted); font-size: .76rem; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
     #historyBody td.number { font-variant-numeric: tabular-nums; }
@@ -747,6 +802,7 @@
     .tx-calc div.tot { background: #f3e3c9; font-weight: 900; font-size: .98rem; }
     .tx-calc .op { display: inline-block; width: 1.2em; color: #8a5a3a; font-weight: 900; font-style: normal; }
     .tx-calc div.tx-link { cursor: pointer; } .tx-calc div.tx-link:hover, .tx-calc div.tx-link:focus-visible { background: #f6e6d2; outline: none; } .tx-calc div.tx-link span { color: var(--accent, #b5391c); font-weight: 700; } .tx-calc .tx-go { font-style: normal; font-weight: 900; margin-left: 4px; }
+    .hold-click { cursor: pointer; } .hold-click:hover td { background: #fbf1e6; }
     .tx-note { margin: 6px 2px 0; font-size: .82rem; color: var(--muted); }
     .tx-back { display: inline-block; width: auto; border: 0; background: #fbeee4; color: #9a3412; font-weight: 800; border-radius: 10px; padding: 6px 12px; margin: 0 0 6px; cursor: pointer; }
     .tx-h { flex: 1 1 auto; font-size: .9rem; }
@@ -943,7 +999,7 @@
       </div>
     </section>
     <button type="button" class="button button-primary" id="pwaInstall" hidden style="margin:10px 0 0;width:100%">📲 Cài app vào màn hình chờ</button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 10/12/2026-i<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 10/12/2026-n<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -1137,7 +1193,7 @@
         <article class="card rep-card"><div class="card-head"><h2>2. Dòng tiền</h2><span id="tcCfNote"></span></div><div class="table-wrap"><table class="alt-table tc-table" id="tcCf"></table></div></article>
       </div>
       <div class="tc-grid">
-        <article class="card rep-card"><div class="card-head"><h2>3. Tài sản đầu tư &amp; khấu hao</h2><span>Đến cuối kỳ</span></div><div class="table-wrap"><table class="alt-table tc-table" id="tcAs"></table></div><p class="tc-note" id="tcAsNote"></p></article>
+        <article class="card rep-card"><div class="card-head"><h2>3. Khấu hao đầu tư và chi phí trả trước</h2><span>Đến cuối kỳ</span></div><div class="table-wrap"><table class="alt-table tc-table" id="tcAs"></table></div><p class="tc-note" id="tcAsNote"></p></article>
         <article class="card rep-card"><div class="card-head"><h2>4. Công nợ phải thu</h2><span id="tcArNote"></span></div><div class="table-wrap"><table class="alt-table tc-table" id="tcAr"></table></div></article>
       </div>
       <article class="card rep-card"><div class="card-head"><h2>5. Chỉ số trang trại</h2><span id="tcIdxNote"></span></div><div class="tc-idx" id="tcIdx"></div></article>
@@ -1880,17 +1936,17 @@
         if (!display.length) { els.history.innerHTML = '<tr><td class="empty-row" colspan="11">Chưa có số liệu hằng ngày.</td></tr>'; return; }
         els.history.innerHTML = pageRows.map(row => `
           <tr class="clickable" data-detail="${row.date}" title="Bấm để xem chi tiết ngày này">
-            <td>${formatDate(row.date)}</td>
-            <td title="${row.ageDays} ngày tuổi">${Math.floor(row.ageDays / 7)} tuần</td>
-            <td class="number day-col">${numberFormat.format(row.whiteEggs)}<small class="day-odd">${dayTxt2(row.whiteEggs)}</small></td>
-            <td class="number day-col">${numberFormat.format(row.redEggs)}<small class="day-odd">${dayTxt2(row.redEggs)}</small></td>
-            <td class="number">${numberFormat.format(row.brokenEggs)}</td>
-            <td class="number">${numberFormat.format(row.huyEggs)}</td>
-            <td class="number">${numberFormat.format(row.deaths)}</td>
-            <td class="number">${numberFormat.format(row.remaining)}</td>
-            <td class="number">${row.rate === null ? '—' : `${row.rate.toFixed(1).replace('.', ',')}%`}</td>
-            <td class="note" title="${escapeHtml(row.notes)}">${escapeHtml(row.notes) || '—'}</td>
-            <td class="admin-only"><div class="table-action"><button class="small-button" type="button" data-edit="${row.date}">Sửa</button><button class="small-button delete" type="button" data-delete="${row.date}">Xóa</button></div></td>
+            <td class="h-date">${formatDate(row.date)}</td>
+            <td class="h-age" title="${row.ageDays} ngày tuổi">${Math.floor(row.ageDays / 7)} tuần</td>
+            <td class="number day-col h-w" data-l="Trắng">${numberFormat.format(row.whiteEggs)}<small class="day-odd">${dayTxt2(row.whiteEggs)}</small></td>
+            <td class="number day-col h-r" data-l="Đỏ">${numberFormat.format(row.redEggs)}<small class="day-odd">${dayTxt2(row.redEggs)}</small></td>
+            <td class="number h-s" data-l="Vỡ">${numberFormat.format(row.brokenEggs)}</td>
+            <td class="number h-s" data-l="Huỷ">${numberFormat.format(row.huyEggs)}</td>
+            <td class="number h-s${row.deaths ? ' h-bad' : ''}" data-l="Gà chết">${numberFormat.format(row.deaths)}</td>
+            <td class="number h-s" data-l="Gà còn">${numberFormat.format(row.remaining)}</td>
+            <td class="number h-rate${row.rate !== null && row.rate < normalizeAlerts(state.alerts).rateMin ? ' h-low' : ''}">${row.rate === null ? '—' : `${row.rate.toFixed(1).replace('.', ',')}%`}</td>
+            <td class="note${row.notes ? '' : ' h-nonote'}" title="${escapeHtml(row.notes)}">${escapeHtml(row.notes) || '—'}</td>
+            <td class="admin-only h-act"><div class="table-action"><button class="small-button" type="button" data-edit="${row.date}">Sửa</button><button class="small-button delete" type="button" data-delete="${row.date}">Xóa</button></div></td>
           </tr>`).join('');
       }
       function isoFromMs(ms) {
@@ -2335,12 +2391,16 @@
         const tot = sumBy(cur, r => r.total), pTot = prv ? sumBy(prv, r => r.total) : 0, qW = sumBy(cur, r => r.qty), qR = sumBy(cur, r => r.red), pQ = prv ? sumBy(prv, r => r.qty + r.red) : 0, miss = cur.filter(r => r.noPrice).length;
         const aW = avgOf(cur, 'qty', 'price'), aR = avgOf(cur, 'red', 'redPrice');
         // cao nhất / thấp nhất theo ngày (chỉ tính ngày có số liệu)
-        const ext = (list, key, fmt) => { const l = list.filter(r => r[key] > 0); if (!l.length) return ''; const mx = l.reduce((a, r) => r[key] > a[key] ? r : a), mn = l.reduce((a, r) => r[key] < a[key] ? r : a);
-          return `<div class="k-ext"><div><span class="up">▲ Cao nhất</span><b>${fmt(mx[key])}</b><small>${dm(mx.date)}</small></div><div><span class="down">▼ Thấp nhất</span><b>${fmt(mn[key])}</b><small>${dm(mn.date)}</small></div></div>`; };
+        // "Thấp nhất" của doanh thu chỉ tính từ khi gà ĐẺ ĐỀU = ngày đầu tiên tỷ lệ đẻ đạt ngưỡng tối thiểu (Cảnh báo, mặc định 90%) –
+        // bỏ các ngày gà mới bắt đầu đẻ (vài trăm quả) vốn không có ý nghĩa. Cao nhất vẫn xét cả quá trình.
+        const steady = (() => { try { const mn = normalizeAlerts(state.alerts).rateMin, f = computedRecords().find(x => x.rate !== null && x.rate >= mn); return f ? { date: f.date, min: mn } : null; } catch (_) { return null; } })();
+        const ext = (list, key, fmt, fromSteady) => { const l = list.filter(r => r[key] > 0); if (!l.length) return ''; const mx = l.reduce((a, r) => r[key] > a[key] ? r : a);
+          const ls = fromSteady && steady ? l.filter(r => r.date >= steady.date) : l, lo = ls.length ? ls : l, mn = lo.reduce((a, r) => r[key] < a[key] ? r : a), note = fromSteady && steady && ls.length && ls.length < l.length;
+          return `<div class="k-ext"><div><span class="up">▲ Cao nhất</span><b>${fmt(mx[key])}</b><small>${dm(mx.date)}</small></div><div><span class="down">▼ Thấp nhất</span><b>${fmt(mn[key])}</b><small>${dm(mn.date)}</small></div>${note ? `<p class="k-extn">Thấp nhất tính từ khi gà đẻ đều (tỷ lệ đẻ ≥ ${steady.min}% lần đầu ngày ${dm(steady.date)})</p>` : ''}</div>`; };
         const fm = v => numberFormat.format(Math.round(v)) + ' đ';
         $('salesKpis').classList.add('kpis-4');
         $('salesKpis').innerHTML =
-          box('#b5391c', '#fbebdd', 'Doanh thu', moneyFull(tot), `${cur.length} ngày${miss ? ` · ${miss} ngày chưa có giá, chưa tính` : ''}${ext(cur, 'total', moneyFull)}${pct(tot, pTot)}`) +
+          box('#b5391c', '#fbebdd', 'Doanh thu', moneyFull(tot), `${cur.length} ngày${miss ? ` · ${miss} ngày chưa có giá, chưa tính` : ''}${ext(cur, 'total', moneyFull, true)}${pct(tot, pTot)}`) +
           box('#1f9d55', '#e8f5ec', 'Số quả xuất', numberFormat.format(qW + qR), `Trắng ${numberFormat.format(qW)} · Đỏ ${numberFormat.format(qR)}${pct(qW + qR, pQ)}`) +
           box('#7a8594', '#eceff3', 'Giá trứng trắng TB', aW ? numberFormat.format(Math.round(aW)) + ' đ' : '—', `Bình quân theo số lượng${ext(cur, 'price', fm)}${absd(aW, prv ? avgOf(prv, 'qty', 'price') : 0)}`) +
           box('#b5391c', '#fdeee4', 'Giá trứng đỏ TB', aR ? numberFormat.format(Math.round(aR)) + ' đ' : '—', `Bình quân theo số lượng${ext(cur, 'redPrice', fm)}${absd(aR, prv ? avgOf(prv, 'red', 'redPrice') : 0)}`);
@@ -2385,7 +2445,10 @@
         salesPage = Math.min(Math.max(1, salesPage), pages); const shown = list.slice((salesPage - 1) * PAGE, salesPage * PAGE);
         $('salesCount').textContent = `${rows.length} ngày`;
         $('salesBody').innerHTML = shown.map(r => {
-          return `<tr class="${r.noPrice ? 'nop' : ''}"><td>${dmyS(r.date)}</td><td class="number">${numberFormat.format(r.qty)}</td><td class="number">${r.price ? numberFormat.format(r.price) : '—'}</td><td class="number hide-s">${r.red ? numberFormat.format(r.red) : '—'}</td><td class="number hide-s">${r.redPrice ? numberFormat.format(r.redPrice) : '—'}</td><td class="number hide-s">${r.broken ? numberFormat.format(r.broken) : '—'}</td><td class="number tot">${r.noPrice ? 'Chưa có giá' : numberFormat.format(r.total)}</td><td class="row-act admin-only"><button type="button" data-sa="edit" data-d="${r.date}">Sửa</button></td></tr>`;
+          const nf = n => numberFormat.format(n), wd = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][new Date(r.date + 'T00:00:00Z').getUTCDay()];
+          // Trên điện thoại (≤ 640 px) mỗi ngày là một thẻ: ngày · thành tiền / Trắng (số quả × giá = tiền) / Đỏ (…) / Vỡ · Sửa – đủ thông tin, không vuốt ngang
+          const sub = (q, pr, m) => q ? (pr ? `× ${nf(pr)} đ<br>= <b>${nf(m)} đ</b>` : '<em class="m-np">chưa có giá</em>') : '';
+          return `<tr class="${r.noPrice ? 'nop' : ''}"><td class="s-date">${dmyS(r.date)}<small class="m-only m-wd">${wd}</small></td><td class="number s-w" data-l="Trắng">${nf(r.qty)}<span class="m-only m-q"> quả</span><small class="m-only m-sub">${sub(r.qty, r.price, r.wMoney)}</small></td><td class="number s-hp">${r.price ? nf(r.price) : '—'}</td><td class="number hide-s s-r" data-l="Đỏ">${r.red ? nf(r.red) + '<span class="m-only m-q"> quả</span>' : '—'}<small class="m-only m-sub">${sub(r.red, r.redPrice, r.rMoney)}</small></td><td class="number hide-s s-hp">${r.redPrice ? nf(r.redPrice) : '—'}</td><td class="number hide-s s-b${r.broken ? '' : ' m-zero'}" data-l="Vỡ">${r.broken ? nf(r.broken) : '—'}</td><td class="number tot s-t">${r.noPrice ? 'Chưa có giá' : nf(r.total)}${r.noPrice ? '' : '<span class="m-only"> đ</span>'}${r.noPrice && r.total ? `<small class="m-only m-part">đã tính ${nf(r.total)} đ</small>` : ''}</td><td class="row-act admin-only s-act"><button type="button" data-sa="edit" data-d="${r.date}">Sửa</button></td></tr>`;
         }).join('') || '<tr><td colspan="8" class="alt-note">Chưa có số liệu xuất hàng.</td></tr>';
         $('salesPager').innerHTML = pagerHtml(salesPage, pages, list.length);
       }
@@ -2493,8 +2556,8 @@
         $('holdCard').hidden = !hs.length;
         if (hs.length) {
           $('holdNote').textContent = `Tổng ${moneyFull(tot)}`;
-          $('holdDonut').innerHTML = donutSvg(hs.map((h, i) => ({ label: h.name, value: h.total, color: CAT_COLORS[i % CAT_COLORS.length] })), { fmt: moneyFull, aria: 'Vốn góp theo người góp', center: 'Tổng góp' });
-          $('holdBody').innerHTML = hs.map((h, i) => `<tr><td title="${escapeHtml(h.name)}"><i class="hold-dot" style="background:${CAT_COLORS[i % CAT_COLORS.length]}"></i>${escapeHtml(h.name)}<span class="hold-left">Còn lại theo tỷ lệ: ${numberFormat.format(h.share)} đ</span></td><td class="number">${(Math.round(h.pct * 100) / 100).toFixed(2).replace('.', ',')}%</td><td class="number hide-s">${numberFormat.format(h.share)}</td></tr>`).join('');
+          $('holdDonut').innerHTML = donutSvg(hs.map((h, i) => ({ label: h.name, value: h.total, color: CAT_COLORS[i % CAT_COLORS.length] })), { fmt: moneyFull, aria: 'Vốn góp theo người góp', center: 'Tổng góp', key: 'holder' });
+          $('holdBody').innerHTML = hs.map((h, i) => `<tr class="hold-click" data-holder="${escapeHtml(h.name)}" tabindex="0" role="button"><td title="${escapeHtml(h.name)}"><i class="hold-dot" style="background:${CAT_COLORS[i % CAT_COLORS.length]}"></i>${escapeHtml(h.name)}<span class="hold-left">Còn lại theo tỷ lệ: ${numberFormat.format(h.share)} đ</span></td><td class="number">${(Math.round(h.pct * 100) / 100).toFixed(2).replace('.', ',')}%</td><td class="number hide-s">${numberFormat.format(h.share)}</td></tr>`).join('');
         }
         renderFinTable();
       }
@@ -2652,7 +2715,7 @@
           ${C.hoancp ? `<tr data-tx="in:hoancp"><td class="tc-ind">Trừ: chi phí được hoàn lại</td><td class="number tc-pos">−${mf(C.hoancp)}</td></tr>` : ''}
           <tr class="tc-sum" data-tx="opex"><td>Tổng chi phí vận hành</td><td class="number">${mf(C.opex)}${pct(C.opex, C.rev)}</td></tr>
           <tr class="tc-sum" data-tx="opProfit"><td>Lợi nhuận vận hành</td><td class="number ${sign(C.opProfit)}">${mf(C.opProfit)}${pct(C.opProfit, C.rev)}</td></tr>
-          <tr data-tx="dep"><td class="tc-ind">Khấu hao đầu tư</td><td class="number">${mf(C.dep)}${pct(C.dep, C.rev)}</td></tr>${['lai', 'phan', 'khac'].filter(k => C.khacSub[k]).map(k => `<tr data-tx="ks:${k}"><td class="tc-ind">${KHAC_SUB_VN[k]}</td><td class="number tc-pos">${mf(C.khacSub[k])}</td></tr>`).join('')}${C.tl ? `<tr data-tx="tlGain"><td class="tc-ind">Lãi / lỗ bán gà loại</td><td class="number ${sign(C.tlGain)}">${mf(C.tlGain)}</td></tr>` : ''}
+          <tr data-tx="dep"><td class="tc-ind">Khấu hao đầu tư và chi phí trả trước</td><td class="number">${mf(C.dep)}${pct(C.dep, C.rev)}</td></tr>${['lai', 'phan', 'khac'].filter(k => C.khacSub[k]).map(k => `<tr data-tx="ks:${k}"><td class="tc-ind">${KHAC_SUB_VN[k]}</td><td class="number tc-pos">${mf(C.khacSub[k])}</td></tr>`).join('')}${C.tl ? `<tr data-tx="tlGain"><td class="tc-ind">Lãi / lỗ bán gà loại</td><td class="number ${sign(C.tlGain)}">${mf(C.tlGain)}</td></tr>` : ''}
           <tr class="tc-big" data-tx="net"><td>Lợi nhuận ròng <span class="tc-pct">trước thuế</span></td><td class="number ${sign(C.net)}">${mf(C.net)}${pct(C.net, C.rev)}</td></tr></tbody>`;
         $('tcPlNote').textContent = R.label;
         // 2. Cash flow
@@ -2764,12 +2827,12 @@
           case 'opexCash': return { t: 'Chi phí vận hành (tiền chi ra)', why: 'Tiền đã trả cho các khoản chi phí vận hành trong kỳ, theo <b>ngày chi thật</b>. Khác với dòng chi phí ở phần Kết quả kinh doanh ở chỗ: khoản mua trước ngày bắt đầu xuất trứng (vd cám mua trữ) được tính vào lợi nhuận ở ngày bắt đầu xuất trứng.', calc: [ln('Chi phí vận hành đã trả', C.opexCash, '=', 1)], lt: 'Các khoản chi', cols: chiCols, rows: chiRows(opCashIn) };
           case 'opProfit': return { t: 'Lợi nhuận vận hành', why: 'Tiền lãi từ việc nuôi gà bán trứng, <b>chưa trừ</b> khấu hao chuồng trại, điện mặt trời và gà hậu bị.',
             calc: [ln('Doanh thu', C.rev, '+'), ln('Chi phí vận hành', C.opex, '−'), ln('Lợi nhuận vận hành', C.opProfit, '=', 1)] };
-          case 'dep': return { t: 'Khấu hao đầu tư', why: `Tiền đầu tư được <b>chia đều theo thời gian khấu hao</b> đặt ở thẻ "Cài đặt khấu hao". Nếu có <b>giá trị thu hồi</b> (vd tiền bán gà loại cuối lứa) thì chỉ khấu hao phần nguyên giá − thu hồi. Mỗi khoản = nguyên giá ÷ thời gian sử dụng × số ngày nằm trong kỳ. Khoản chi trước ngày bắt đầu xuất trứng (${dmy(M.start)}) được tính khấu hao từ ngày đó.`,
+          case 'dep': return { t: 'Khấu hao đầu tư và chi phí trả trước', why: `Tiền đầu tư được <b>chia đều theo thời gian khấu hao</b> đặt ở thẻ "Cài đặt khấu hao". Nếu có <b>giá trị thu hồi</b> (vd tiền bán gà loại cuối lứa) thì chỉ khấu hao phần nguyên giá − thu hồi. Mỗi khoản = nguyên giá ÷ thời gian sử dụng × số ngày nằm trong kỳ. Khoản chi trước ngày bắt đầu xuất trứng (${dmy(M.start)}) được tính khấu hao từ ngày đó.`,
             calc: [...X.groups.map(g => ({ ...ln(g.g, sumBy(M.assets.filter(x => x.group === g.g), x => depOf(x, R.from, R.to).v), '+'), k: 'depg:' + g.g })), ln('Khấu hao trong kỳ', C.dep, '=', 1)], note: 'Bấm vào từng nhóm để xem các khoản của nhóm đó.' };
           case 'depg': { const v = sumBy(M.assets.filter(x => x.group === arg), x => depOf(x, R.from, R.to).v); return { t: 'Khấu hao: ' + arg, why: `Các khoản đầu tư thuộc nhóm <b>${escapeHtml(arg)}</b>, xếp theo ngày chi (cũ → mới). Mỗi khoản = nguyên giá (trừ thu hồi nếu có) ÷ thời gian khấu hao × số ngày nằm trong kỳ. Khoản <b>âm</b> là phần bên khác góp chung, làm giảm nguyên giá của nhóm.`,
             calc: [ln('Khấu hao trong kỳ của nhóm', v, '=', 1)], lt: 'Các khoản', cols: ['Ngày chi', 'Khoản đầu tư', 'Cách tính', 'Khấu hao trong kỳ'], rows: depRows(arg) }; }
           case 'net': return { t: 'Lợi nhuận ròng', why: 'Lãi thực sau khi trừ cả chi phí vận hành và phần hao mòn của tài sản đầu tư (khấu hao), cộng thu nhập khác (lãi tiền gửi…) và lãi/lỗ bán gà loại. Chưa trừ thuế thu nhập doanh nghiệp.',
-            calc: [ln('Doanh thu', C.rev, '+'), ln('Chi phí vận hành', C.opex, '−'), ln('Khấu hao đầu tư', C.dep, '−'), ...['lai', 'phan', 'khac'].filter(k => C.khacSub[k]).map(k => ln(KHAC_SUB_VN[k], C.khacSub[k], '+')), ...(C.tl ? [ln('Lãi / lỗ bán gà loại', C.tlGain, '+')] : []), ln('Lợi nhuận ròng (trước thuế)', C.net, '=', 1)] };
+            calc: [ln('Doanh thu', C.rev, '+'), ln('Chi phí vận hành', C.opex, '−'), ln('Khấu hao đầu tư và chi phí trả trước', C.dep, '−'), ...['lai', 'phan', 'khac'].filter(k => C.khacSub[k]).map(k => ln(KHAC_SUB_VN[k], C.khacSub[k], '+')), ...(C.tl ? [ln('Lãi / lỗ bán gà loại', C.tlGain, '+')] : []), ln('Lợi nhuận ròng (trước thuế)', C.net, '=', 1)] };
           case 'open': return { t: 'Tồn quỹ đầu kỳ', why: 'Toàn bộ tiền vào trừ tiền ra từ đầu sổ đến trước ngày ' + dmy(R.from) + '.',
             calc: [ln('Thu bán trứng', X.before.egg, '+'), ln('Vốn góp (gồm tiền góp thừa)', X.before.von, '+'), ...(X.before.gopdt ? [ln(gopLabelOf(), X.before.gopdt, '+')] : []), ...(X.before.passIn ? [ln('Tiền chuyển nhầm được trả về', X.before.passIn, '+')] : []), ln('Thu khác', X.before.khac, '+'), ...(X.before.hoancp ? [ln('Chi phí được hoàn lại', X.before.hoancp, '+')] : []), ln('Chi vận hành', X.before.opexCash, '−'), ln('Chi đầu tư', X.before.invest, '−'), ...(X.before.refund ? [ln('Hoàn trả tiền góp thừa', X.before.refund, '−')] : []), ...(X.before.loanPay ? [ln('Trả nợ gốc vay', X.before.loanPay, '−')] : []), ...(X.before.passOut ? [ln('Chuyển nhầm', X.before.passOut, '−')] : []), ln('Tồn quỹ đầu kỳ', X.open, '=', 1)] };
           case 'in': { const nm = { egg: 'Thu tiền bán trứng', von: 'Vốn góp', tl: 'Bán gà loại', vay: 'Tiền vay', hoancp: 'Chi phí được hoàn lại', gopdt: (() => { const n = [...new Set(M.coInv.map(x => String(x.text || '').trim()).filter(Boolean))]; return n.length === 1 ? n[0] : 'Bên khác góp chung đầu tư'; })(), khac: 'Thu khác / thu nhập khác' }[arg];
@@ -2937,9 +3000,32 @@
         $('txBody').innerHTML = rows.map(r => `<tr>${r.c.map((c, i) => `<td class="${cls(i, r.c.length)}">${escapeHtml(String(c))}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${E.cols.length}" class="alt-note">Không có khoản nào.</td></tr>`;
         $('txFoot').textContent = `${rows.length} khoản · Cộng: ${moneyFull(sumBy(rows, r => r.v || 0))}`;
       }
+      // Vốn góp: bấm một người (lát biểu đồ / chú thích / dòng bảng) → các lần góp và hoàn trả của người đó, xếp theo ngày
+      function holderOpen(name) {
+        const h = (fin.holders || []).find(x => x.name === name); if (!h) return;
+        const { chi, thu } = finData(), n = normName(name), hs = fin.holders || [];
+        const gop = thu.filter(t => normName(t.text) === n), refAll = chi.filter(r => r.refund), owner = new Map();
+        refAll.forEach(r => { const t = ' ' + normName(r.text) + ' '; const o = hs.find(x => { const m = normName(x.name); return m && t.includes(' ' + m + ' '); }); if (o) owner.set(r.row, normName(o.name)); });
+        refAll.filter(r => !owner.has(r.row)).forEach(r => {   // hoàn trả không ghi tên: gán cho người có phần góp thừa bằng đúng số tiền
+          const o = hs.find(x => { const m = normName(x.name), got = sumBy(thu.filter(t => normName(t.text) === m), t => t.amount) - sumBy(refAll.filter(y => owner.get(y.row) === m), y => y.amount); return Math.round(got - x.total) === Math.round(r.amount); });
+          if (o) owner.set(r.row, normName(o.name));
+        });
+        const ref = refAll.filter(r => owner.get(r.row) === n), gSum = sumBy(gop, r => r.amount), rSum = sumBy(ref, r => r.amount), real = gSum - rSum, diff = real - h.total;
+        const ln = (l, v, op, tot, txt) => ({ l, v, op, tot, txt });
+        const E = { t: 'Vốn góp: ' + name, sub: 'Toàn bộ sổ',
+          why: 'Các khoản trong <b>Sổ thu</b> có nội dung trùng đúng tên người góp, và các khoản <b>hoàn trả</b> trong Sổ chi của người này. Xếp theo ngày (cũ → mới).',
+          calc: [ln('Góp theo bảng Vốn góp và cổ phần', h.total, ''), ln('Đã nhận theo sổ thu', gSum, '+'), ...(rSum ? [ln('Hoàn trả cho người góp', rSum, '−')] : []), ln('Thực góp', real, '=', 1),
+            ln('Tỷ lệ cổ phần (theo bảng Vốn góp và cổ phần)', null, '', 0, (Math.round(h.pct * 100) / 100).toFixed(2).replace('.', ',') + '%'), ...(h.share ? [ln('Phần tiền còn lại theo tỷ lệ', h.share, '')] : []), ...(Math.abs(diff) >= 1 ? [ln(diff > 0 ? 'Sổ thu NHIỀU hơn bảng vốn góp' : 'Sổ thu ÍT hơn bảng vốn góp', Math.abs(diff), '!')] : [])],
+          lt: 'Các lần góp / hoàn trả', cols: ['Ngày', 'Nội dung', 'Loại', 'Số tiền'],
+          rows: gop.map(r => ({ c: [r.date ? dmy(r.date) : '—', r.text || '—', 'Góp vốn (sổ thu)', moneyFull(r.amount)], v: r.amount }))
+            .concat(ref.map(r => ({ c: [r.date ? dmy(r.date) : '—', r.text || '—', 'Hoàn trả (sổ chi)', '−' + moneyFull(r.amount)], v: -r.amount }))) };
+        txOpen('hold:' + name, undefined, E);
+      }
+      $('holdCard').addEventListener('click', e => { const el = e.target.closest('[data-holder]'); if (el) holderOpen(el.dataset.holder); });
+      $('holdCard').addEventListener('keydown', e => { if (e.key !== 'Enter' && e.key !== ' ') return; const el = e.target.closest('[data-holder]'); if (el) { e.preventDefault(); holderOpen(el.dataset.holder); } });
       let txBackStack = [];
-      function txOpen(key, fromKey) {
-        const E = txExplain(key); if (!E) return;
+      function txOpen(key, fromKey, preE) {
+        const E = preE || txExplain(key); if (!E) return;
         // Danh sách có cột đầu là ngày (dd/mm/yyyy): luôn xếp theo NGÀY, cũ → mới (khoản thiếu ngày xuống cuối) – không để lộn xộn
         if (E.rows && E.rows.length > 1) {
           const dk = r => { const m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(String(r.c[0] || '')); return m ? m[3] + m[2] + m[1] : ''; };
@@ -2947,7 +3033,7 @@
         }
         if (fromKey) txBackStack.push(fromKey); else if (fromKey === undefined) txBackStack = [];
         txState = { key, e: E };
-        $('txTitle').textContent = E.t; $('txSub').textContent = tcCtx ? tcCtx.R.label : '';
+        $('txTitle').textContent = E.t; $('txSub').textContent = E.sub !== undefined ? E.sub : (tcCtx ? tcCtx.R.label : '');
         $('txWhy').innerHTML = E.why || '';
         $('txCalc').hidden = !(E.calc || []).length; $('txCalc').innerHTML = (E.calc || []).map(l => `<div class="${l.tot ? 'tot' : ''}${l.k ? ' tx-link' : ''}"${l.k ? ` data-txk="${escapeHtml(l.k)}" role="button" tabindex="0"` : ''}><span><i class="op">${l.op || ''}</i>${escapeHtml(l.l)}${l.k ? ' <em class="tx-go">›</em>' : ''}</span><b>${l.txt || moneyFull(l.v || 0)}</b></div>`).join('') + (E.note ? `<p class="tx-note">${escapeHtml(E.note)}</p>` : '');
         $('txBack').hidden = !txBackStack.length;
