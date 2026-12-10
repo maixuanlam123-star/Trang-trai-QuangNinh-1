@@ -687,7 +687,8 @@
     .today-row .day-odd { display: block; text-align: right; margin-top: 1px; font-size: .78rem; line-height: 1.2; color: var(--muted); font-weight: 600; white-space: nowrap; }
     .link-btn { border: 0; background: none; color: var(--muted); font-size: .84rem; font-weight: 600; text-decoration: underline; padding: 6px 2px; cursor: pointer; }
     body.is-admin .logged-out-only, body.is-viewer .logged-out-only, body.is-entry .logged-out-only { display: none !important; }
-    .day-col { white-space: nowrap; font-variant-numeric: tabular-nums; } .day-col .day-odd { display: inline-block; min-width: 5.9em; margin-left: 6px; text-align: left; color: var(--muted); font-size: .8rem; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    /* Lịch sử nhập liệu: số trứng căn phải thẳng cột với tiêu đề, số dây xuống dòng ngay dưới (nhỏ, căn phải) – thẳng hàng cả trên điện thoại */
+    .day-col { white-space: nowrap; font-variant-numeric: tabular-nums; text-align: right; line-height: 1.25; } .day-col .day-odd { display: block; margin-top: 2px; text-align: right; color: var(--muted); font-size: .76rem; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
     #historyBody td.number { font-variant-numeric: tabular-nums; }
     .tc-table .tc-mo { display: block; color: #8a7767; font-size: .76rem; font-weight: 600; margin-top: 1px; }
     .tc-pos { color: #1b7a44; } .tc-neg { color: #c0392b; }
@@ -745,6 +746,9 @@
     .tx-calc div b { white-space: nowrap; font-variant-numeric: tabular-nums; }
     .tx-calc div.tot { background: #f3e3c9; font-weight: 900; font-size: .98rem; }
     .tx-calc .op { display: inline-block; width: 1.2em; color: #8a5a3a; font-weight: 900; font-style: normal; }
+    .tx-calc div.tx-link { cursor: pointer; } .tx-calc div.tx-link:hover, .tx-calc div.tx-link:focus-visible { background: #f6e6d2; outline: none; } .tx-calc div.tx-link span { color: var(--accent, #b5391c); font-weight: 700; } .tx-calc .tx-go { font-style: normal; font-weight: 900; margin-left: 4px; }
+    .tx-note { margin: 6px 2px 0; font-size: .82rem; color: var(--muted); }
+    .tx-back { display: inline-block; width: auto; border: 0; background: #fbeee4; color: #9a3412; font-weight: 800; border-radius: 10px; padding: 6px 12px; margin: 0 0 6px; cursor: pointer; }
     .tx-h { flex: 1 1 auto; font-size: .9rem; }
     .tx-act { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 12px; }
     .tx-act span { font-size: .8rem; color: var(--muted); }
@@ -812,6 +816,7 @@
     .rev-fields input { width: 100%; box-sizing: border-box; min-width: 0; }
     .alt-table .row-act button.rev { white-space: nowrap; }
     .diag-body { font-size: .9rem; } .diag-body table { width: 100%; border-collapse: collapse; } .diag-body td { padding: 6px 4px; border-top: 1px solid #f0e2d0; vertical-align: top; } .diag-body td.ms { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; } .diag-body .slow { color: #b3261e; font-weight: 700; }
+    .k-egg { color: var(--text, #2b2118); font-weight: 800; } .k-eggd { color: var(--muted); font-size: .92em; white-space: nowrap; }
     .se-err { color: #b3261e; background: #fdecea; font-weight: 600; }
     .rev-note { margin: 10px 0 0; font-size: .84rem; color: #7a5c00; background: #fff8e1; border-radius: 10px; padding: 8px 10px; }
     .rev-note:empty { display: none; }
@@ -937,7 +942,7 @@
       </div>
     </section>
     <button type="button" class="button button-primary" id="pwaInstall" hidden style="margin:10px 0 0;width:100%">📲 Cài app vào màn hình chờ</button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 10/12/2026-d<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 10/12/2026-h<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -1432,6 +1437,7 @@
     <div class="modal modal-center" id="txModal" hidden>
       <div class="modal-card fd-card" role="dialog" aria-modal="true" aria-labelledby="txTitle">
         <button type="button" class="modal-close" id="txClose" aria-label="Đóng">✕</button>
+        <button type="button" class="tx-back" id="txBack" hidden>‹ Quay lại</button>
         <h2 id="txTitle"></h2>
         <p class="modal-sub" id="txSub"></p>
         <div class="tx-why" id="txWhy"></div>
@@ -1545,6 +1551,7 @@
       setTimeout(checkAppUpdate, 4000);
       const showSrv = v => { try { const e = document.querySelector('#srvVer'); if (!e) return; e.textContent = v ? ' · Máy chủ ' + String(v).slice(0, 20) : ' · MÁY CHỦ BẢN CŨ – cần dán Code.gs mới vào Apps Script'; e.style.color = v ? '' : '#b42318'; e.style.fontWeight = v ? '' : '700'; } catch (_) { /* bỏ qua */ } };   // máy chủ không báo số bản = Code.gs trước 24/11   // bản Code.gs máy chủ đang chạy
       const dayTxt = n => `(${(Math.round(n / 300 * 10) / 10).toLocaleString('vi-VN')} dây)`;   // quy ra dây: 1 dây = 300 quả
+      const dayTxt2 = n => `${(Math.round(n / 300 * 10) / 10).toLocaleString('vi-VN')} dây`;   // bản không ngoặc (dòng phụ dưới con số)
       function formatDate(date) { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date); return m ? m[3] + '/' + m[2] + '/' + m[1] : dateFormat.format(parseDate(date)); }
       function shortDate(date) { const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(date); return m ? m[2] + '/' + m[1] : shortDateFormat.format(parseDate(date)); }
       function safeNumber(value) { const parsed = Number(value); return Number.isFinite(parsed) && parsed >= 0 ? Math.floor(parsed) : 0; }
@@ -1874,8 +1881,8 @@
           <tr class="clickable" data-detail="${row.date}" title="Bấm để xem chi tiết ngày này">
             <td>${formatDate(row.date)}</td>
             <td title="${row.ageDays} ngày tuổi">${Math.floor(row.ageDays / 7)} tuần</td>
-            <td class="number day-col">${numberFormat.format(row.whiteEggs)}<small class="day-odd">${dayTxt(row.whiteEggs)}</small></td>
-            <td class="number day-col">${numberFormat.format(row.redEggs)}<small class="day-odd">${dayTxt(row.redEggs)}</small></td>
+            <td class="number day-col">${numberFormat.format(row.whiteEggs)}<small class="day-odd">${dayTxt2(row.whiteEggs)}</small></td>
+            <td class="number day-col">${numberFormat.format(row.redEggs)}<small class="day-odd">${dayTxt2(row.redEggs)}</small></td>
             <td class="number">${numberFormat.format(row.brokenEggs)}</td>
             <td class="number">${numberFormat.format(row.huyEggs)}</td>
             <td class="number">${numberFormat.format(row.deaths)}</td>
@@ -2739,7 +2746,7 @@
         const refIn = M.refunds.filter(r => txInR(r, R.from, R.to, R.all));
         const thIn = M.thu.filter(r => txInR(r, R.from, R.to, R.all));
         const depOf = (x, a, b) => { const lo = Math.max(x.d0, dayN(a)), hi = Math.min(x.d0 + x.lifeDays, dayN(b) + 1), dd = hi > lo ? hi - lo : 0; return { dd, v: x.base * dd / x.lifeDays }; };
-        const depRows = () => M.assets.map(x => ({ x, ...depOf(x, R.from, R.to) })).filter(o => o.v > 0.5).sort((p, q) => q.v - p.v)
+        const depRows = g => M.assets.filter(x => !g || x.group === g).map(x => ({ x, ...depOf(x, R.from, R.to) })).filter(o => Math.abs(o.v) > 0.5).sort((p, q) => String(p.x.date || '9999').localeCompare(String(q.x.date || '9999')) || q.v - p.v)
           .map(o => ({ c: [o.x.date ? dmy(o.x.date) : '—', `${o.x.text || '—'} · ${o.x.contrib ? 'góp chung, giảm nguyên giá ' + (o.x.target.text || o.x.group) : o.x._pre ? 'chi phí nuôi trước ngày đẻ (' + (o.x.cat || 'chưa có mục') + ')' : o.x.cat}`, `${o.x.salv ? `(${mf(o.x.amount)} − thu hồi ${mf(o.x.salv)})` : mf(o.x.amount)} ÷ ${lifeTxt(o.x.life)} × ${o.dd} ngày`, mf(o.v)], v: o.v }));
         const k = key.split(':')[0], arg = key.slice(k.length + 1);
         switch (k) {
@@ -2757,7 +2764,9 @@
           case 'opProfit': return { t: 'Lợi nhuận vận hành', why: 'Tiền lãi từ việc nuôi gà bán trứng, <b>chưa trừ</b> khấu hao chuồng trại, điện mặt trời và gà hậu bị.',
             calc: [ln('Doanh thu', C.rev, '+'), ln('Chi phí vận hành', C.opex, '−'), ln('Lợi nhuận vận hành', C.opProfit, '=', 1)] };
           case 'dep': return { t: 'Khấu hao đầu tư', why: `Tiền đầu tư được <b>chia đều theo thời gian khấu hao</b> đặt ở thẻ "Cài đặt khấu hao". Nếu có <b>giá trị thu hồi</b> (vd tiền bán gà loại cuối lứa) thì chỉ khấu hao phần nguyên giá − thu hồi. Mỗi khoản = nguyên giá ÷ thời gian sử dụng × số ngày nằm trong kỳ. Khoản chi trước ngày bắt đầu xuất trứng (${dmy(M.start)}) được tính khấu hao từ ngày đó.`,
-            calc: [...X.groups.map(g => ln(g.g, sumBy(M.assets.filter(x => x.group === g.g), x => depOf(x, R.from, R.to).v), '+')), ln('Khấu hao trong kỳ', C.dep, '=', 1)], lt: 'Từng khoản đầu tư', cols: ['Ngày chi', 'Khoản đầu tư', 'Cách tính', 'Khấu hao trong kỳ'], rows: depRows() };
+            calc: [...X.groups.map(g => ({ ...ln(g.g, sumBy(M.assets.filter(x => x.group === g.g), x => depOf(x, R.from, R.to).v), '+'), k: 'depg:' + g.g })), ln('Khấu hao trong kỳ', C.dep, '=', 1)], note: 'Bấm vào từng nhóm để xem các khoản của nhóm đó.' };
+          case 'depg': { const v = sumBy(M.assets.filter(x => x.group === arg), x => depOf(x, R.from, R.to).v); return { t: 'Khấu hao: ' + arg, why: `Các khoản đầu tư thuộc nhóm <b>${escapeHtml(arg)}</b>, xếp theo ngày chi (cũ → mới). Mỗi khoản = nguyên giá (trừ thu hồi nếu có) ÷ thời gian khấu hao × số ngày nằm trong kỳ. Khoản <b>âm</b> là phần bên khác góp chung, làm giảm nguyên giá của nhóm.`,
+            calc: [ln('Khấu hao trong kỳ của nhóm', v, '=', 1)], lt: 'Các khoản', cols: ['Ngày chi', 'Khoản đầu tư', 'Cách tính', 'Khấu hao trong kỳ'], rows: depRows(arg) }; }
           case 'net': return { t: 'Lợi nhuận ròng', why: 'Lãi thực sau khi trừ cả chi phí vận hành và phần hao mòn của tài sản đầu tư (khấu hao), cộng thu nhập khác (lãi tiền gửi…) và lãi/lỗ bán gà loại. Chưa trừ thuế thu nhập doanh nghiệp.',
             calc: [ln('Doanh thu', C.rev, '+'), ln('Chi phí vận hành', C.opex, '−'), ln('Khấu hao đầu tư', C.dep, '−'), ...['lai', 'phan', 'khac'].filter(k => C.khacSub[k]).map(k => ln(KHAC_SUB_VN[k], C.khacSub[k], '+')), ...(C.tl ? [ln('Lãi / lỗ bán gà loại', C.tlGain, '+')] : []), ln('Lợi nhuận ròng (trước thuế)', C.net, '=', 1)] };
           case 'open': return { t: 'Tồn quỹ đầu kỳ', why: 'Toàn bộ tiền vào trừ tiền ra từ đầu sổ đến trước ngày ' + dmy(R.from) + '.',
@@ -2927,12 +2936,20 @@
         $('txBody').innerHTML = rows.map(r => `<tr>${r.c.map((c, i) => `<td class="${cls(i, r.c.length)}">${escapeHtml(String(c))}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${E.cols.length}" class="alt-note">Không có khoản nào.</td></tr>`;
         $('txFoot').textContent = `${rows.length} khoản · Cộng: ${moneyFull(sumBy(rows, r => r.v || 0))}`;
       }
-      function txOpen(key) {
+      let txBackStack = [];
+      function txOpen(key, fromKey) {
         const E = txExplain(key); if (!E) return;
+        // Danh sách có cột đầu là ngày (dd/mm/yyyy): luôn xếp theo NGÀY, cũ → mới (khoản thiếu ngày xuống cuối) – không để lộn xộn
+        if (E.rows && E.rows.length > 1) {
+          const dk = r => { const m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(String(r.c[0] || '')); return m ? m[3] + m[2] + m[1] : ''; };
+          if (E.rows.filter(r => dk(r)).length >= E.rows.length / 2) E.rows = E.rows.map((r, i) => ({ r, i, d: dk(r) })).sort((a, b) => (a.d || '99999999').localeCompare(b.d || '99999999') || a.i - b.i).map(o => o.r);
+        }
+        if (fromKey) txBackStack.push(fromKey); else if (fromKey === undefined) txBackStack = [];
         txState = { key, e: E };
         $('txTitle').textContent = E.t; $('txSub').textContent = tcCtx ? tcCtx.R.label : '';
         $('txWhy').innerHTML = E.why || '';
-        $('txCalc').hidden = !(E.calc || []).length; $('txCalc').innerHTML = (E.calc || []).map(l => `<div class="${l.tot ? 'tot' : ''}"><span><i class="op">${l.op || ''}</i>${escapeHtml(l.l)}</span><b>${l.txt || moneyFull(l.v || 0)}</b></div>`).join('');
+        $('txCalc').hidden = !(E.calc || []).length; $('txCalc').innerHTML = (E.calc || []).map(l => `<div class="${l.tot ? 'tot' : ''}${l.k ? ' tx-link' : ''}"${l.k ? ` data-txk="${escapeHtml(l.k)}" role="button" tabindex="0"` : ''}><span><i class="op">${l.op || ''}</i>${escapeHtml(l.l)}${l.k ? ' <em class="tx-go">›</em>' : ''}</span><b>${l.txt || moneyFull(l.v || 0)}</b></div>`).join('') + (E.note ? `<p class="tx-note">${escapeHtml(E.note)}</p>` : '');
+        $('txBack').hidden = !txBackStack.length;
         $('txActWrap').hidden = !E.action; if (E.action) { $('txAct').textContent = E.action.label; $('txActNote').textContent = E.action.note || ''; }
         const has = !!E.rows; $('txTools').hidden = $('txScroll').hidden = $('txFoot').hidden = !has;
         if (has) {
@@ -2942,7 +2959,12 @@
         }
         $('txModal').hidden = false; setTimeout(() => { try { $('txClose').focus(); } catch (_) { /* bỏ qua */ } }, 0);
       }
-      const txClose = () => { $('txModal').hidden = true; txState = null; };
+      const txClose = () => { $('txModal').hidden = true; txState = null; txBackStack = []; };
+      // bấm một dòng nhóm (vd Xây dựng BHM) → mở danh sách các khoản của nhóm; "‹ Quay lại" về cửa sổ trước
+      const txGo = el => { const k = el && el.dataset.txk; if (k && txState) { txOpen(k, txState.key); const sc = $('txModal').querySelector('.modal-card'); if (sc) sc.scrollTop = 0; } };
+      $('txCalc').addEventListener('click', e => txGo(e.target.closest('[data-txk]')));
+      $('txCalc').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { const el = e.target.closest('[data-txk]'); if (el) { e.preventDefault(); txGo(el); } } });
+      $('txBack').addEventListener('click', () => { const k = txBackStack.pop(); if (k) txOpen(k, null); });
       $('txClose').addEventListener('click', txClose);
       $('txModal').addEventListener('click', e => { if (e.target === $('txModal')) txClose(); });
       document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('txModal').hidden) txClose(); });
@@ -4122,12 +4144,19 @@
         const mkDelta = (cur, prev, label, none, list) => prev === null ? none : (() => { const d = cur - prev; return `<span class="${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '▲ tăng ' : '▼ giảm '}${Math.abs(d).toFixed(1).replace('.', ',')}%</span> so với ${label} trước đó<br>${range(list)} (${pctText(prev)})`; })();
         const delta = mkDelta(a7, ap7, '7 ngày', 'Chưa đủ dữ liệu để so với tuần trước', p7), delta30 = mkDelta(a30, ap30, '30 ngày', 'Chưa đủ dữ liệu để so với 30 ngày trước', p30);
         const below87 = rated.filter(x => x.rate < 87).length;
+        // Số quả = trắng + vỡ + huỷ (như cách tính tỷ lệ đẻ, không gồm trứng đỏ) – ghi thêm vào các ô sẵn có, không thêm ô mới
+        const laid = rated.filter(x => x.layingEggs > 0), l30e = l30.filter(x => x.layingEggs > 0), qn = n => numberFormat.format(Math.round(n));
+        const topE = laid.length ? laid.reduce((m, x) => x.layingEggs > m.layingEggs ? x : m, laid[0]) : null;
+        const lowE = l30e.length ? l30e.reduce((m, x) => x.layingEggs < m.layingEggs ? x : m, l30e[0]) : null;
+        const eggLine = (lb, x) => x ? `<br><b class="k-egg">${lb}: ${qn(x.layingEggs)} quả</b> <span class="k-eggd">(${dayMonth(x.date)} · ${dayTxt2(x.layingEggs)})</span>` : '';
+        const avgLine = l30e.length ? `<br><b class="k-egg">Trung bình: ${qn(meanOf(l30e.map(x => x.layingEggs)))} quả/ngày</b> <span class="k-eggd">(${dayTxt2(meanOf(l30e.map(x => x.layingEggs)))})</span>` : '';
+        const eggTip = ' · Số quả = trắng + vỡ + huỷ (như tỷ lệ đẻ, không gồm trứng đỏ)';
         els.reportKpis.innerHTML =
           box('#1f9d55', '#e3f6ea', 'Ngày mới nhất', pctText(last.rate), `Ngày ${formatDate(last.date)}`, 'Tỷ lệ đẻ của ngày cuối cùng có số liệu') +
           box('#7a8594', '#eceff3', '7 ngày gần nhất', pctText(a7), `${l7.length} ngày: ${range(l7)}<br>${delta}`, 'Trung bình cộng tỷ lệ đẻ của 7 ngày gần nhất có số liệu') +
-          box('#8a5a2b', '#f7ece0', '30 ngày gần nhất', pctText(a30), `${l30.length} ngày: ${range(l30)}<br>${delta30}`, 'Trung bình cộng tỷ lệ đẻ của 30 ngày gần nhất có số liệu') +
-          box('#b08400', '#fff6cc', 'Cao nhất cả quá trình', pctText(peak.rate), `Ngày ${formatDate(peak.date)}`, 'Ngày có tỷ lệ đẻ cao nhất trong toàn bộ số liệu đã nhập') +
-          box('#c0392b', '#ffe5df', 'Thấp nhất trong 30 ngày', pctText(low30.rate), `Ngày ${formatDate(low30.date)}`, 'Ngày có tỷ lệ đẻ thấp nhất trong 30 ngày gần nhất');
+          box('#8a5a2b', '#f7ece0', '30 ngày gần nhất', pctText(a30), `${l30.length} ngày: ${range(l30)}<br>${delta30}${avgLine}`, 'Trung bình cộng tỷ lệ đẻ của 30 ngày gần nhất có số liệu' + eggTip) +
+          box('#b08400', '#fff6cc', 'Cao nhất cả quá trình', pctText(peak.rate), `Ngày ${formatDate(peak.date)}${eggLine('Nhiều trứng nhất', topE)}`, 'Ngày có tỷ lệ đẻ cao nhất trong toàn bộ số liệu đã nhập; ngày đẻ nhiều quả nhất cả quá trình' + eggTip) +
+          box('#c0392b', '#ffe5df', 'Thấp nhất trong 30 ngày', pctText(low30.rate), `Ngày ${formatDate(low30.date)}${eggLine('Ít trứng nhất', lowE)}`, 'Ngày có tỷ lệ đẻ thấp nhất trong 30 ngày gần nhất; ngày đẻ ít quả nhất trong 30 ngày' + eggTip);
         els.kpiNote.textContent = '';
       }
       function drawRateChart() {
