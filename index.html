@@ -864,7 +864,7 @@
     .rpt-sign { display: flex; justify-content: space-around; text-align: center; margin: 26px 0 60px; }
     .rpt-foot { font-size: 11px; border-top: 1px dashed #e3d5c4; padding-top: 6px; }
     @media (max-width: 400px) { .rpt-mon tr > :nth-child(5), .rpt-per tr > :nth-child(5) { display: none; } .rpt-page { padding: 12px 6px; margin: 6px 4px; } }
-    .rpt-catm { display: none; } #rptView .rpt-bar .button { min-height: 0; height: 38px; padding: 0 16px; font-size: .9rem; border-radius: 12px; box-shadow: none; }
+    .rpt-catm { display: none; } .rpt-catm2 { display: block; font-size: 10px; color: #8a7a6c; white-space: nowrap; } #rptView .rpt-bar .button { min-height: 0; height: 38px; padding: 0 16px; font-size: .9rem; border-radius: 12px; box-shadow: none; }
     .rpt-kv { margin-top: 8px; } .rpt-lg { display: flex; gap: 16px; flex-wrap: wrap; font-size: 11.5px; color: #5b4a3c; margin: 2px 0 4px; } .rpt-lg i { display: inline-block; width: 16px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; } .rpt-lg i.dash { background: repeating-linear-gradient(90deg, #c9930a 0 4px, transparent 4px 8px); } .rpt-svg { display: block; width: 100%; height: auto; break-inside: avoid; }
     @media (max-width: 640px) { .rpt-bar .rpt-t { display: none; } .rpt-bar { justify-content: flex-end; } .rpt-bar .button { padding: 8px 12px; } .rpt-page { padding: 14px 8px; margin: 8px 6px; font-size: 12px; } .rpt-t2 { font-size: 10.5px; } .rpt-t2 th, .rpt-t2 td { padding: 3px 4px; } .rpt-catm { display: block; color: #8a7a6c; font-size: 10px; margin-top: 2px; } #rptView .rpt-bar .button { height: 34px; padding: 0 12px; font-size: .84rem; } .rpt-det .cat, .rpt-mon tr > :nth-child(2) { display: none; } .rpt-day tr > :nth-child(1), .rpt-day tr > :nth-child(6), .rpt-day tr > :nth-child(7), .rpt-mon2 tr > :nth-child(2), .rpt-per tr > :nth-child(3), .rpt-egg tr > :nth-child(6) { display: none; } .rpt-egg td, .rpt-egg th { padding: 3px 3px; } .rpt-kv td { font-size: 10.5px; } .rpt-day td, .rpt-day th, .rpt-mon2 td, .rpt-mon2 th, .rpt-per td, .rpt-per th { padding: 3px 2px; font-size: 10px; } .rpt-mon td, .rpt-mon th { padding: 3px 2px; font-size: 10px; letter-spacing: -.2px; } .rpt-hd { font-size: 11px; } .rpt-page h1 { font-size: 17px; } }
     @media print {
@@ -1064,7 +1064,7 @@
       </div>
     </section>
     <button type="button" class="button button-primary" id="pwaInstall" hidden style="margin:10px 0 0;width:100%">📲 Cài app vào màn hình chờ</button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 15/12/2026-b<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 15/12/2026-c<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -2397,7 +2397,7 @@
       const sumBy = (list, f) => list.reduce((a, x) => a + f(x), 0);
       // thống kê một đợt xuất: số quả và giá bình quân TÁCH RIÊNG trứng trắng / trứng đỏ (bình quân theo số lượng, bỏ ngày chưa có giá)
       function periodStats(from, to) {
-        const rs = from ? salesRows().filter(r => r.date >= from && r.date <= (to || '9999-12-31')) : [];
+        const end = to && to < serverToday() ? to : serverToday(), rs = from ? salesRows().filter(r => r.date >= from && r.date <= end) : [];   // không tính ngày sau hôm nay
         const wq = sumBy(rs, r => r.price > 0 ? r.qty : 0), rq = sumBy(rs, r => r.redPrice > 0 ? r.red : 0);
         return { wQty: sumBy(rs, r => r.qty), rQty: sumBy(rs, r => r.red), wq, rq, wMoney: sumBy(rs, r => r.wMoney), rMoney: sumBy(rs, r => r.rMoney), money: sumBy(rs, r => r.total) };
       }
@@ -2640,6 +2640,13 @@
       let rptData = null;
       const rptThuLabel = r => r.pass ? 'Chuyển nhầm được hoàn lại' : r.kind === 'khac' ? KHAC_SUB_VN[khacSubOf(r)] : (THU_KIND_VN[r.kind] || 'Thu khác');
       const rptChiLabel = r => String(r.cat || '').trim() || '(chưa phân loại)';
+      // danh sách tháng 'yyyy-mm' từ a đến b (liền nhau); quá 240 tháng thì chỉ lấy các tháng có số liệu (không cắt mất số liệu)
+      function rptMonthKeys(a, b, dataKeys) {
+        const out = []; let y = +a.slice(0, 4), m = +a.slice(5, 7); const ey = +b.slice(0, 4), em = +b.slice(5, 7);
+        while (y < ey || (y === ey && m <= em)) { out.push(`${y}-${String(m).padStart(2, '0')}`); if (out.length > 240) return [...new Set(dataKeys)].filter(k => k >= a.slice(0, 7) && k <= b.slice(0, 7)).sort(); if (++m > 12) { m = 1; y++; } }
+        return out;
+      }
+      const rptMonLabel = k => `${k.slice(5, 7)}/${k.slice(0, 4)}`;
       function rptBuild() {
         const { chi, thu } = finData(), today = serverToday(), rg = finPRange(), all = !rg;
         const dated = chi.concat(thu).filter(r => r.date && !r.future).map(r => r.date).sort();
@@ -2654,31 +2661,30 @@
         const open = sumBy(thu.filter(before), r => r.amount) - sumBy(chi.filter(before), r => r.amount);
         const tT = sumBy(T, r => r.amount), tC = sumBy(C, r => r.amount);
         const grp = (L, key) => { const g = new Map(); L.forEach(r => { const k = key(r), o = g.get(k) || { n: 0, v: 0 }; o.n++; o.v += r.amount; g.set(k, o); }); return [...g].map(([k, o]) => ({ k, n: o.n, v: o.v })).sort((a, b) => b.v - a.v); };
-        const months = [];
-        if (from.slice(0, 7) !== to.slice(0, 7)) {
-          let y = +from.slice(0, 4), m = +from.slice(5, 7); const ey = +to.slice(0, 4), em = +to.slice(5, 7); let bal = open;
-          while ((y < ey || (y === ey && m <= em)) && months.length < 240) {
-            const p = `${y}-${String(m).padStart(2, '0')}`, t = sumBy(T.filter(r => (r.date || '').startsWith(p)), r => r.amount), c = sumBy(C.filter(r => (r.date || '').startsWith(p)), r => r.amount);
-            months.push({ label: `${String(m).padStart(2, '0')}/${y}`, open: bal, t, c, close: bal + t - c }); bal += t - c;
-            if (++m > 12) { m = 1; y++; }
-          }
-          const undated = sumBy(T.filter(r => !r.date || r.future), r => r.amount) - sumBy(C.filter(r => !r.date || r.future), r => r.amount);
-          if (all && Math.round(undated)) months.push({ label: 'Khác*', open: null, t: sumBy(T.filter(r => !r.date || r.future), r => r.amount), c: sumBy(C.filter(r => !r.date || r.future), r => r.amount), close: null });
+        // mỗi khoản thuộc ĐÚNG MỘT nhóm: tháng của ngày (chỉ ngày ≤ hôm nay) hoặc "Khác*" (thiếu ngày / ngày sau hôm nay – chỉ có khi xem Toàn bộ sổ)
+        const ok = r => !!r.date && !r.future, oT = T.filter(r => !ok(r)), oC = C.filter(r => !ok(r));
+        const months = [], keys = rptMonthKeys(from, to, T.concat(C).filter(ok).map(r => r.date.slice(0, 7)));
+        if (keys.length > 1) {
+          const bT = new Map(), bC = new Map(); T.filter(ok).forEach(r => { const k = r.date.slice(0, 7); bT.set(k, (bT.get(k) || 0) + r.amount); }); C.filter(ok).forEach(r => { const k = r.date.slice(0, 7); bC.set(k, (bC.get(k) || 0) + r.amount); });
+          let bal = open;
+          keys.forEach(k => { const t = bT.get(k) || 0, c = bC.get(k) || 0; months.push({ label: rptMonLabel(k), open: bal, t, c, close: bal + t - c }); bal += t - c; });
+          if (oT.length || oC.length) months.push({ label: 'Khác*', open: null, t: sumBy(oT, r => r.amount), c: sumBy(oC, r => r.amount), close: null, n: oT.length + oC.length });
         }
-        const odd = T.concat(C).filter(r => !r.date || r.future).length;
-        return { from, to, label, all, today, open, tT, tC, close: open + tT - tC, T, C, gT: grp(T, rptThuLabel), gC: grp(C, rptChiLabel), months, odd };
+        const odd = oT.length + oC.length;
+        const oddOut = all ? 0 : chi.concat(thu).filter(r => !ok(r)).length;
+        return { from, to, label, all, today, open, tT, tC, close: open + tT - tC, T, C, gT: grp(T, rptThuLabel), gC: grp(C, rptChiLabel), months, odd, oddOut };
       }
       function rptHtml(D) {
         const m = v => (v < 0 ? '−' : '') + numberFormat.format(Math.round(Math.abs(v))), e = escapeHtml;
         const pct = (v, t) => t ? (v / t * 100).toFixed(1).replace('.', ',') + '%' : '';
-        const dt = r => r.date ? dmy(r.date) : (r.dateText || '—');
+        const dt = r => r.date ? dmy(r.date) + (r.future ? '*' : '') : (r.dateText || '—') + '*';
         const gTable = (rows, tot, h) => `<table class="rpt-t2"><thead><tr><th class="c">STT</th><th>${h}</th><th class="n">Số khoản</th><th class="n">Số tiền (đ)</th><th class="n">Tỷ trọng</th></tr></thead><tbody>${rows.map((o, i) => `<tr><td class="c">${i + 1}</td><td>${e(o.k)}</td><td class="n">${o.n}</td><td class="n">${m(o.v)}</td><td class="n">${pct(o.v, tot)}</td></tr>`).join('') || '<tr><td colspan="5" class="c rpt-mu">Không có</td></tr>'}</tbody><tfoot><tr><td></td><td>Cộng</td><td class="n">${sumBy(rows, o => o.n)}</td><td class="n">${m(tot)}</td><td class="n">${tot ? '100%' : ''}</td></tr></tfoot></table>`;
         const detail = (L, tot, lab, kind) => `<table class="rpt-t2 rpt-det"><thead><tr><th class="c">STT</th><th>Ngày</th><th>Nội dung</th><th class="cat">${kind}</th><th class="n">Số tiền (đ)</th></tr></thead><tbody>${L.map((r, i) => `<tr><td class="c">${i + 1}</td><td class="nw">${e(dt(r))}</td><td>${e(r.text || '—')}<small class="rpt-catm">${e(lab(r))}</small></td><td class="cat">${e(lab(r))}</td><td class="n">${m(r.amount)}</td></tr>`).join('') || '<tr><td colspan="5" class="c rpt-mu">Không có</td></tr>'}</tbody><tfoot><tr><td></td><td colspan="2">Cộng ${L.length} khoản</td><td class="cat"></td><td class="n">${m(tot)}</td></tr></tfoot></table>`;
         const sg = v => v < 0 ? 'rpt-neg' : 'rpt-pos', hasM = D.months.length > 1, sec = hasM ? ['IV', 'V'] : ['III', 'IV'];
-        const monthHtml = hasM ? `<h3>III. Theo tháng</h3><table class="rpt-t2 rpt-mon"><thead><tr><th>Tháng</th><th class="n">Tồn đầu tháng</th><th class="n">Thu</th><th class="n">Chi</th><th class="n">Chênh lệch</th><th class="n">Tồn cuối tháng</th></tr></thead><tbody>${D.months.map(o => `<tr><td>${o.label}</td><td class="n">${o.open === null ? '' : m(o.open)}</td><td class="n">${m(o.t)}</td><td class="n">${m(o.c)}</td><td class="n ${o.t - o.c < 0 ? 'rpt-neg' : ''}">${m(o.t - o.c)}</td><td class="n">${o.close === null ? '' : m(o.close)}</td></tr>`).join('')}</tbody><tfoot><tr><td>Cộng</td><td class="n">${m(D.open)}</td><td class="n">${m(D.tT)}</td><td class="n">${m(D.tC)}</td><td class="n ${D.tT - D.tC < 0 ? 'rpt-neg' : ''}">${m(D.tT - D.tC)}</td><td class="n">${m(D.close)}</td></tr></tfoot></table>${D.months.some(o => o.open === null) ? '<p class="rpt-foot">* Khác: khoản thiếu ngày hoặc ghi ngày ở tương lai.</p>' : ''}` : '';
+        const monthHtml = hasM ? `<h3>III. Theo tháng</h3><table class="rpt-t2 rpt-mon"><thead><tr><th>Tháng</th><th class="n">Tồn đầu tháng</th><th class="n">Thu</th><th class="n">Chi</th><th class="n">Chênh lệch</th><th class="n">Tồn cuối tháng</th></tr></thead><tbody>${D.months.map(o => `<tr><td>${o.label}</td><td class="n">${o.open === null ? '' : m(o.open)}</td><td class="n">${m(o.t)}</td><td class="n">${m(o.c)}</td><td class="n ${o.t - o.c < 0 ? 'rpt-neg' : ''}">${m(o.t - o.c)}</td><td class="n">${o.close === null ? '' : m(o.close)}</td></tr>`).join('')}</tbody><tfoot><tr><td>Cộng</td><td class="n">${m(D.open)}</td><td class="n">${m(D.tT)}</td><td class="n">${m(D.tC)}</td><td class="n ${D.tT - D.tC < 0 ? 'rpt-neg' : ''}">${m(D.tT - D.tC)}</td><td class="n">${m(D.close)}</td></tr></tfoot></table>${D.months.some(o => o.open === null) ? '<p class="rpt-foot">* Khác: các khoản thiếu ngày hoặc ghi ngày sau hôm nay (nhiều khả năng gõ nhầm năm) – không thuộc tháng nào, nhưng vẫn tính vào tổng Toàn bộ sổ.</p>' : ''}` : '';
         return `<div class="rpt-page">
           <div class="rpt-hd"><div><b>${RPT_FARM}</b><br><span class="rpt-mu">Quản lý trại gà</span></div><div class="rpt-mu" style="text-align:right">Ngày lập: ${dmy(D.today)}</div></div>
-          <h1>BÁO CÁO THU CHI</h1><p class="rpt-sub">${e(D.label)}<br><span class="rpt-mu">Từ ngày ${dmy(D.from)} đến ngày ${dmy(D.to)}</span></p>
+          <h1>BÁO CÁO THU CHI</h1><p class="rpt-sub">${e(D.label)}<br><span class="rpt-mu">Từ ngày ${dmy(D.from)} đến ngày ${dmy(D.to)}${D.all && D.odd ? `, kèm ${D.odd} khoản thiếu ngày hoặc ghi ngày sau hôm nay (đánh dấu *)` : ''}</span></p>
           <h3>I. Tổng hợp</h3>
           <table class="rpt-t2 rpt-sum"><tbody>
             <tr><td>1. Tồn quỹ đầu kỳ (theo sổ)</td><td class="n">${m(D.open)}</td></tr>
@@ -2694,7 +2700,7 @@
           <h3>${sec[0]}. Chi tiết các khoản thu</h3>${detail(D.T, D.tT, rptThuLabel, 'Loại')}
           <h3>${sec[1]}. Chi tiết các khoản chi</h3>${detail(D.C, D.tC, rptChiLabel, 'Mục')}
           <div class="rpt-sign"><div><b>Người lập biểu</b><br><i>(Ký, ghi rõ họ tên)</i></div><div><b>Chủ trại</b><br><i>(Ký, ghi rõ họ tên)</i></div></div>
-          <p class="rpt-foot rpt-mu">Số liệu lấy từ Sổ thu chi (Google Sheet). Tồn quỹ theo sổ = luỹ kế thu − luỹ kế chi từ đầu sổ, gồm cả vốn góp.${D.odd && !D.all ? ` Có ${D.odd} khoản thiếu ngày hoặc ghi ngày ở tương lai không nằm trong kỳ này.` : ''}</p>
+          <p class="rpt-foot rpt-mu">Số liệu lấy từ Sổ thu chi (Google Sheet). Tồn quỹ theo sổ = luỹ kế thu − luỹ kế chi từ đầu sổ, gồm cả vốn góp.${D.all && D.odd ? ` Toàn bộ sổ gồm cả ${D.odd} khoản thiếu ngày hoặc ghi ngày sau hôm nay (đánh dấu *).` : ''}${!D.all && D.oddOut ? ` Có ${D.oddOut} khoản thiếu ngày hoặc ghi ngày sau hôm nay không nằm trong kỳ này.` : ''}</p>
         </div>`;
       }
       // tệp .xlsx tự tạo (không cần thư viện, ZIP không nén). sheets: [{name, rows, widths}]
@@ -2738,7 +2744,7 @@
       }
       function rptXlsx(D) {
         const B = rptB, BN = rptBN, H = rptH, HR = rptHR, P = rptP;
-        const head = [[{ v: RPT_FARM, s: 1 }], [{ v: 'BÁO CÁO THU CHI', s: 4 }], [D.label], [`Từ ngày ${dmy(D.from)} đến ngày ${dmy(D.to)} · Ngày lập ${dmy(D.today)}`], []];
+        const head = [[{ v: RPT_FARM, s: 1 }], [{ v: 'BÁO CÁO THU CHI', s: 4 }], [D.label], [`Từ ngày ${dmy(D.from)} đến ngày ${dmy(D.to)}${D.all && D.odd ? `, kèm ${D.odd} khoản thiếu ngày hoặc ghi ngày sau hôm nay (*)` : ''} · Ngày lập ${dmy(D.today)}`], []];
         const s1 = head.concat([[B('I. Tổng hợp')],
           ['', 'Tồn quỹ đầu kỳ (theo sổ)', '', D.open], ['', `Tổng thu trong kỳ (${D.T.length} khoản)`, '', D.tT], ['', `Tổng chi trong kỳ (${D.C.length} khoản)`, '', D.tC], ['', 'Chênh lệch thu − chi', '', D.tT - D.tC], ['', B('Tồn quỹ cuối kỳ'), '', BN(D.close)], [],
           [B('II. Thu theo loại')], [H('STT'), H('Loại thu'), HR('Số khoản'), HR('Số tiền (đ)'), HR('Tỷ trọng')]]);
@@ -2751,7 +2757,7 @@
           s1.push(['', B('Cộng'), BN(D.open), BN(D.tT), BN(D.tC), BN(D.tT - D.tC), BN(D.close)]);
         }
         s1.push([], ['', 'Người lập biểu', '', 'Chủ trại']);
-        const det = (L, tot, lab, kind, title) => { const r = head.concat([[B(title)], [H('STT'), H('Ngày'), H('Nội dung'), H(kind), HR('Số tiền (đ)')]]); L.forEach((x, i) => r.push([i + 1, x.date ? dmy(x.date) : (x.dateText || ''), x.text || '', lab(x), x.amount])); r.push(['', '', B(`Cộng ${L.length} khoản`), '', BN(tot)]); return r; };
+        const det = (L, tot, lab, kind, title) => { const r = head.concat([[B(title)], [H('STT'), H('Ngày'), H('Nội dung'), H(kind), HR('Số tiền (đ)')]]); L.forEach((x, i) => r.push([i + 1, x.date ? dmy(x.date) + (x.future ? '*' : '') : (x.dateText || '') + '*', x.text || '', lab(x), x.amount])); r.push(['', '', B(`Cộng ${L.length} khoản`), '', BN(tot)]); return r; };
         return xlsxBlob([{ name: 'Tổng hợp', rows: s1, widths: [6, 44, 16, 18, 16, 16, 18] }, { name: 'Thu', rows: det(D.T, D.tT, rptThuLabel, 'Loại', 'Chi tiết các khoản thu'), widths: [6, 12, 50, 30, 18] }, { name: 'Chi', rows: det(D.C, D.tC, rptChiLabel, 'Mục', 'Chi tiết các khoản chi'), widths: [6, 12, 50, 40, 18] }]);
       }
       // ---------- XUẤT BÁO CÁO XUẤT HÀNG (theo kỳ đang chọn ở Báo cáo xuất hàng) ----------
@@ -2766,23 +2772,25 @@
         const avg = (qty, price) => { const l = L.filter(r => r[qty] > 0 && r[price] > 0), q = sumBy(l, r => r[qty]); return q ? sumBy(l, r => r[qty] * r[price]) / q : 0; };
         const pick = (list, f, big) => list.reduce((a, r) => !a || (big ? f(r) > f(a) : f(r) < f(a)) ? r : a, null);
         const priced = L.filter(r => !r.noPrice && r.total > 0), wP = L.filter(r => r.price > 0);
+        // đợt & công nợ TÍNH ĐẾN NGÀY CHỐT BÁO CÁO (to): chỉ tính số trứng đến ngày chốt và các khoản thu ghi ngày ≤ ngày chốt
         const pers = (fin.periods || []).filter(p => p.from && p.from <= to && (p.open || !p.to || p.to >= from)).sort((a, b) => a.from.localeCompare(b.from)).map(p => {
-          const st = periodStats(p.from, p.open ? '' : p.to), c = periodRecorded(p);
-          return { name: periodName(p), from: p.from, to: p.open ? '' : (p.to || ''), q: st.wQty + st.rQty, v: c.money, paid: c.sum, left: Math.max(0, c.money - c.sum) };
+          const pTo = p.open || !p.to ? '' : p.to, end = !pTo || pTo > to ? to : pTo, st = periodStats(p.from, end), c = periodRecorded(p);
+          const money = Math.round(st.money), paid = sumBy(c.had.filter(t => !t.date || t.date <= to), t => t.amount);
+          return { name: periodName(p), from: p.from, to: pTo, cut: end !== pTo ? end : '', q: st.wQty + st.rQty, v: money, paid, left: Math.max(0, money - paid) };
         });
         const months = [];
-        const mFrom = L.length ? L[0].date : from, mTo = L.length ? L[L.length - 1].date : to;   // bảng theo tháng: chỉ các tháng có xuất hàng
-        if (from.slice(0, 7) !== to.slice(0, 7) && mFrom.slice(0, 7) !== mTo.slice(0, 7)) {
-          let y = +mFrom.slice(0, 4), m = +mFrom.slice(5, 7); const ey = +mTo.slice(0, 4), em = +mTo.slice(5, 7);
-          while ((y < ey || (y === ey && m <= em)) && months.length < 240) {
-            const k = `${y}-${String(m).padStart(2, '0')}`, M = L.filter(r => r.date.startsWith(k)), w = sumBy(M, r => r.qty), rd = sumBy(M, r => r.red);
+        const mFrom = L.length ? L[0].date : from, mTo = L.length ? L[L.length - 1].date : to;   // bảng theo tháng: từ tháng đầu đến tháng cuối có xuất hàng
+        const mKeys = rptMonthKeys(mFrom, mTo, L.map(r => r.date.slice(0, 7)));
+        if (mKeys.length > 1) {
+          mKeys.forEach(k => {
+            const M = L.filter(r => r.date.startsWith(k)), w = sumBy(M, r => r.qty), rd = sumBy(M, r => r.red);
             const aw = (() => { const l = M.filter(r => r.qty > 0 && r.price > 0), q = sumBy(l, r => r.qty); return q ? sumBy(l, r => r.qty * r.price) / q : 0; })();
             const ar = (() => { const l = M.filter(r => r.red > 0 && r.redPrice > 0), q = sumBy(l, r => r.red); return q ? sumBy(l, r => r.red * r.redPrice) / q : 0; })();
-            months.push({ label: `${String(m).padStart(2, '0')}/${y}`, n: M.length, w, rd, aw, ar, v: sumBy(M, r => r.total) });
-            if (++m > 12) { m = 1; y++; }
-          }
+            months.push({ label: rptMonLabel(k), n: M.length, w, rd, aw, ar, v: sumBy(M, r => r.total) });
+          });
         }
-        return { kind: 'sales', from, to, label: all ? 'Toàn bộ sổ' : rg.label, all, today, L, qW, qR, vW, vR, qB, V: vW + vR, aW: avg('qty', 'price'), aR: avg('red', 'redPrice'),
+        const qP = sumBy(L, r => (r.price > 0 ? r.qty : 0) + (r.redPrice > 0 ? r.red : 0));   // số quả ĐÃ CÓ GIÁ (mẫu số giá bình quân)
+        return { kind: 'sales', from, to, label: all ? 'Toàn bộ sổ' : rg.label, all, today, L, qW, qR, vW, vR, qB, V: vW + vR, qP, aAll: qP ? (vW + vR) / qP : 0, cover: qW + qR ? qP / (qW + qR) : 1, aW: avg('qty', 'price'), aR: avg('red', 'redPrice'),
           hi: pick(priced, r => r.total, true), lo: pick(priced, r => r.total, false), pHi: pick(wP, r => r.price, true), pLo: pick(wP, r => r.price, false), pers, months, noPrice: L.filter(r => r.noPrice).length };
       }
       // biểu đồ giá tĩnh (để in): giá trắng, giá đỏ, đường giá trắng bình quân, điểm cao nhất / thấp nhất
@@ -2819,21 +2827,21 @@
           <table class="rpt-t2 rpt-egg"><thead><tr><th>Loại trứng</th><th class="n">Số quả</th><th class="n">Quy ra dây</th><th class="n">Giá bình quân (đ/quả)</th><th class="n">Thành tiền (đ)</th><th class="n">Tỷ trọng</th></tr></thead><tbody>
             <tr><td>Trứng trắng</td><td class="n">${m(D.qW)}</td><td class="n">${dayQ(D.qW)}</td><td class="n">${D.aW ? m(D.aW) : ''}</td><td class="n">${m(D.vW)}</td><td class="n">${pc(D.vW, D.V)}</td></tr>
             <tr><td>Trứng đỏ</td><td class="n">${m(D.qR)}</td><td class="n">${dayQ(D.qR)}</td><td class="n">${D.aR ? m(D.aR) : ''}</td><td class="n">${m(D.vR)}</td><td class="n">${pc(D.vR, D.V)}</td></tr>
-          </tbody><tfoot><tr><td>Cộng</td><td class="n">${m(D.qW + D.qR)}</td><td class="n">${dayQ(D.qW + D.qR)}</td><td class="n">${D.qW + D.qR ? m(D.V / (D.qW + D.qR)) : ''}</td><td class="n">${m(D.V)}</td><td class="n">${D.V ? '100%' : ''}</td></tr></tfoot></table>
+          </tbody><tfoot><tr><td>Cộng</td><td class="n">${m(D.qW + D.qR)}</td><td class="n">${dayQ(D.qW + D.qR)}</td><td class="n">${D.aAll ? m(D.aAll) : ''}</td><td class="n">${m(D.V)}</td><td class="n">${D.V ? '100%' : ''}</td></tr></tfoot></table>
           <table class="rpt-t2 rpt-kv"><tbody>
             <tr><td>Số ngày xuất hàng</td><td class="n">${D.L.length} ngày</td><td>Trứng vỡ</td><td class="n">${m(D.qB)} quả</td></tr>
             <tr><td>Doanh thu bình quân / ngày</td><td class="n">${D.L.length ? m(D.V / D.L.length) : 0} đ</td><td>Số quả bình quân / ngày</td><td class="n">${D.L.length ? m((D.qW + D.qR) / D.L.length) : 0} quả</td></tr>
             <tr><td>Ngày doanh thu cao nhất</td><td class="n">${D.hi ? m(D.hi.total) + ' đ · ' + dm(D.hi.date) : '—'}</td><td>Ngày doanh thu thấp nhất</td><td class="n">${D.lo ? m(D.lo.total) + ' đ · ' + dm(D.lo.date) : '—'}</td></tr>
             <tr><td>Giá trắng cao nhất</td><td class="n">${D.pHi ? m(D.pHi.price) + ' đ · ' + dm(D.pHi.date) : '—'}</td><td>Giá trắng thấp nhất</td><td class="n">${D.pLo ? m(D.pLo.price) + ' đ · ' + dm(D.pLo.date) : '—'}</td></tr>
           </tbody></table>
-          ${D.noPrice ? `<p class="rpt-foot rpt-neg">Có ${D.noPrice} ngày chưa có giá – thành tiền các ngày này chưa đủ.</p>` : ''}
+          ${D.noPrice ? `<p class="rpt-foot rpt-neg">Có ${D.noPrice} ngày còn thiếu giá – thành tiền các ngày này mới tính phần đã có giá; giá bình quân chỉ tính trên ${(D.cover * 100).toFixed(1).replace('.', ',')}% số quả đã có giá.</p>` : ''}
           <h3>II. Biểu đồ giá trứng</h3>${srChart(D.L, D.aW)}
           <h3>III. Các đợt xuất hàng và công nợ</h3>
-          <p class="rpt-mu" style="margin:0 0 6px;font-size:11.5px">Các đợt có ngày nằm trong kỳ; số liệu tính cho cả đợt. Đã thu lấy từ Sổ thu theo tên đợt.</p>
-          <table class="rpt-t2 rpt-per"><thead><tr><th>Đợt</th><th>Thời gian</th><th class="n">Số quả</th><th class="n">Thành tiền (đ)</th><th class="n">Đã thu (đ)</th><th class="n">Còn phải thu (đ)</th></tr></thead><tbody>${D.pers.map(p => `<tr><td>${e(p.name)}</td><td class="nw">${dm(p.from)} – ${p.to ? dm(p.to) : 'nay'}</td><td class="n">${m(p.q)}</td><td class="n">${m(p.v)}</td><td class="n">${m(p.paid)}</td><td class="n ${p.left > 1000 ? 'rpt-neg' : ''}">${p.left > 1000 ? m(p.left) : 'Đã thu đủ'}</td></tr>`).join('') || '<tr><td colspan="6" class="c rpt-mu">Không có đợt nào trong kỳ</td></tr>'}</tbody>${D.pers.length ? `<tfoot><tr><td>Cộng</td><td></td><td class="n">${m(pTot('q'))}</td><td class="n">${m(pTot('v'))}</td><td class="n">${m(pTot('paid'))}</td><td class="n rpt-neg">${m(pTot('left'))}</td></tr></tfoot>` : ''}</table>
+          <p class="rpt-mu" style="margin:0 0 6px;font-size:11.5px">Các đợt có ngày nằm trong kỳ, tính đến ngày ${dmy(D.to)}: số trứng đến ngày này, đã thu = các khoản trong Sổ thu ghi tên đợt, ngày ≤ ${dmy(D.to)}.</p>
+          <table class="rpt-t2 rpt-per"><thead><tr><th>Đợt</th><th>Thời gian</th><th class="n">Số quả</th><th class="n">Thành tiền (đ)</th><th class="n">Đã thu (đ)</th><th class="n">Còn phải thu (đ)</th></tr></thead><tbody>${D.pers.map(p => `<tr><td>${e(p.name)}</td><td class="nw">${dm(p.from)} – ${p.to ? dm(p.to) : 'nay'}${p.cut ? `<small class="rpt-catm2">tính đến ${dm(p.cut)}</small>` : ''}</td><td class="n">${m(p.q)}</td><td class="n">${m(p.v)}</td><td class="n">${m(p.paid)}</td><td class="n ${p.left > 1000 ? 'rpt-neg' : ''}">${p.left > 1000 ? m(p.left) : 'Đã thu đủ'}</td></tr>`).join('') || '<tr><td colspan="6" class="c rpt-mu">Không có đợt nào trong kỳ</td></tr>'}</tbody>${D.pers.length ? `<tfoot><tr><td>Cộng</td><td></td><td class="n">${m(pTot('q'))}</td><td class="n">${m(pTot('v'))}</td><td class="n">${m(pTot('paid'))}</td><td class="n rpt-neg">${m(pTot('left'))}</td></tr></tfoot>` : ''}</table>
           ${D.months.length > 1 ? `<h3>IV. Theo tháng</h3><table class="rpt-t2 rpt-mon2"><thead><tr><th>Tháng</th><th class="n">Số ngày</th><th class="n">Trứng trắng</th><th class="n">Giá TB trắng</th><th class="n">Trứng đỏ</th><th class="n">Giá TB đỏ</th><th class="n">Doanh thu (đ)</th></tr></thead><tbody>${D.months.map(o => `<tr><td>${o.label}</td><td class="n">${o.n}</td><td class="n">${m(o.w)}</td><td class="n">${o.aw ? m(o.aw) : ''}</td><td class="n">${m(o.rd)}</td><td class="n">${o.ar ? m(o.ar) : ''}</td><td class="n">${m(o.v)}</td></tr>`).join('')}</tbody><tfoot><tr><td>Cộng</td><td class="n">${D.L.length}</td><td class="n">${m(D.qW)}</td><td class="n">${D.aW ? m(D.aW) : ''}</td><td class="n">${m(D.qR)}</td><td class="n">${D.aR ? m(D.aR) : ''}</td><td class="n">${m(D.V)}</td></tr></tfoot></table>` : ''}
           <h3>${sec[1]}. Chi tiết theo ngày</h3>
-          <table class="rpt-t2 rpt-det rpt-day"><thead><tr><th class="c">STT</th><th>Ngày</th><th class="n">Trứng trắng</th><th class="n">Giá trắng</th><th class="n">Trứng đỏ</th><th class="n">Giá đỏ</th><th class="n">Vỡ</th><th class="n">Thành tiền (đ)</th></tr></thead><tbody>${D.L.map((r, i) => `<tr><td class="c">${i + 1}</td><td class="nw">${dmy(r.date)}</td><td class="n">${m(r.qty)}</td><td class="n">${r.price ? m(r.price) : '—'}</td><td class="n">${r.red ? m(r.red) : ''}</td><td class="n">${r.redPrice && r.red ? m(r.redPrice) : ''}</td><td class="n">${r.broken ? m(r.broken) : ''}</td><td class="n${r.noPrice ? ' rpt-neg' : ''}">${r.noPrice ? 'Chưa có giá' : m(r.total)}</td></tr>`).join('') || '<tr><td colspan="8" class="c rpt-mu">Không có</td></tr>'}</tbody><tfoot><tr><td></td><td>Cộng ${D.L.length} ngày</td><td class="n">${m(D.qW)}</td><td></td><td class="n">${m(D.qR)}</td><td></td><td class="n">${D.qB ? m(D.qB) : ''}</td><td class="n">${m(D.V)}</td></tr></tfoot></table>
+          <table class="rpt-t2 rpt-det rpt-day"><thead><tr><th class="c">STT</th><th>Ngày</th><th class="n">Trứng trắng</th><th class="n">Giá trắng</th><th class="n">Trứng đỏ</th><th class="n">Giá đỏ</th><th class="n">Vỡ</th><th class="n">Thành tiền (đ)</th></tr></thead><tbody>${D.L.map((r, i) => `<tr><td class="c">${i + 1}</td><td class="nw">${dmy(r.date)}</td><td class="n">${m(r.qty)}</td><td class="n">${r.price ? m(r.price) : '—'}</td><td class="n">${r.red ? m(r.red) : ''}</td><td class="n">${r.redPrice && r.red ? m(r.redPrice) : ''}</td><td class="n">${r.broken ? m(r.broken) : ''}</td><td class="n">${m(r.total)}${r.noPrice ? `<small class="rpt-catm2 rpt-neg">thiếu giá ${[r.qty > 0 && !r.price ? 'trắng' : '', r.red > 0 && !r.redPrice ? 'đỏ' : ''].filter(Boolean).join(', ')}</small>` : ''}</td></tr>`).join('') || '<tr><td colspan="8" class="c rpt-mu">Không có</td></tr>'}</tbody><tfoot><tr><td></td><td>Cộng ${D.L.length} ngày</td><td class="n">${m(D.qW)}</td><td></td><td class="n">${m(D.qR)}</td><td></td><td class="n">${D.qB ? m(D.qB) : ''}</td><td class="n">${m(D.V)}</td></tr></tfoot></table>
           <div class="rpt-sign"><div><b>Người lập biểu</b><br><i>(Ký, ghi rõ họ tên)</i></div><div><b>Chủ trại</b><br><i>(Ký, ghi rõ họ tên)</i></div></div>
           <p class="rpt-foot rpt-mu">Số liệu lấy từ Sổ xuất hàng (Google Sheet). 1 dây = 300 quả. Giá bình quân tính theo số lượng (bỏ ngày chưa có giá).</p>
         </div>`;
@@ -2843,19 +2851,19 @@
         const head = [[{ v: RPT_FARM, s: 1 }], [{ v: 'BÁO CÁO XUẤT HÀNG', s: 4 }], [D.label], [`Từ ngày ${dmy(D.from)} đến ngày ${dmy(D.to)} · Ngày lập ${dmy(D.today)}`], []];
         const s1 = head.concat([[B('I. Tổng hợp')], [H('Loại trứng'), HR('Số quả'), HR('Quy ra dây'), HR('Giá bình quân'), HR('Thành tiền (đ)'), HR('Tỷ trọng')],
           ['Trứng trắng', D.qW, D.qW / 300, Math.round(D.aW), D.vW, P(D.vW, D.V)], ['Trứng đỏ', D.qR, D.qR / 300, Math.round(D.aR), D.vR, P(D.vR, D.V)],
-          [B('Cộng'), BN(D.qW + D.qR), BN((D.qW + D.qR) / 300), BN(D.qW + D.qR ? Math.round(D.V / (D.qW + D.qR)) : 0), BN(D.V)], [],
+          [B('Cộng'), BN(D.qW + D.qR), BN((D.qW + D.qR) / 300), BN(Math.round(D.aAll)), BN(D.V)], ...(D.noPrice ? [[`Có ${D.noPrice} ngày thiếu giá; giá bình quân tính trên ${(D.cover * 100).toFixed(1)}% số quả đã có giá`]] : []), [],
           ['Số ngày xuất hàng', D.L.length], ['Trứng vỡ (quả)', D.qB], ['Doanh thu bình quân / ngày', D.L.length ? Math.round(D.V / D.L.length) : 0],
           ['Ngày doanh thu cao nhất', D.hi ? D.hi.total : '', D.hi ? dmy(D.hi.date) : ''], ['Ngày doanh thu thấp nhất', D.lo ? D.lo.total : '', D.lo ? dmy(D.lo.date) : ''],
           ['Giá trắng cao nhất', D.pHi ? D.pHi.price : '', D.pHi ? dmy(D.pHi.date) : ''], ['Giá trắng thấp nhất', D.pLo ? D.pLo.price : '', D.pLo ? dmy(D.pLo.date) : ''], [],
-          [B('II. Các đợt xuất hàng và công nợ (số liệu cả đợt)')], [H('Đợt'), H('Thời gian'), HR('Số quả'), HR('Thành tiền (đ)'), HR('Đã thu (đ)'), HR('Còn phải thu (đ)')]]);
-        D.pers.forEach(p => s1.push([p.name, `${dm(p.from)} – ${p.to ? dm(p.to) : 'nay'}`, p.q, p.v, p.paid, p.left]));
+          [B(`II. Các đợt xuất hàng và công nợ (tính đến ${dmy(D.to)})`)], [H('Đợt'), H('Thời gian'), HR('Số quả'), HR('Thành tiền (đ)'), HR('Đã thu (đ)'), HR('Còn phải thu (đ)')]]);
+        D.pers.forEach(p => s1.push([p.name, `${dm(p.from)} – ${p.to ? dm(p.to) : 'nay'}${p.cut ? ' (tính đến ' + dm(p.cut) + ')' : ''}`, p.q, p.v, p.paid, p.left]));
         if (D.pers.length) s1.push([B('Cộng'), '', BN(sumBy(D.pers, p => p.q)), BN(sumBy(D.pers, p => p.v)), BN(sumBy(D.pers, p => p.paid)), BN(sumBy(D.pers, p => p.left))]);
         if (D.months.length > 1) { s1.push([], [B('III. Theo tháng')], [H('Tháng'), HR('Số ngày'), HR('Trứng trắng'), HR('Giá TB trắng'), HR('Trứng đỏ'), HR('Giá TB đỏ'), HR('Doanh thu (đ)')]);
           D.months.forEach(o => s1.push([o.label, o.n, o.w, Math.round(o.aw), o.rd, Math.round(o.ar), o.v])); s1.push([B('Cộng'), BN(D.L.length), BN(D.qW), BN(Math.round(D.aW)), BN(D.qR), BN(Math.round(D.aR)), BN(D.V)]); }
-        const s2 = head.concat([[B('Chi tiết theo ngày')], [H('STT'), H('Ngày'), HR('Trứng trắng'), HR('Giá trắng'), HR('Trứng đỏ'), HR('Giá đỏ'), HR('Vỡ'), HR('Thành tiền (đ)')]]);
-        D.L.forEach((r, i) => s2.push([i + 1, dmy(r.date), r.qty, r.price || '', r.red || '', r.red ? (r.redPrice || '') : '', r.broken || '', r.noPrice ? 'Chưa có giá' : r.total]));
+        const s2 = head.concat([[B('Chi tiết theo ngày')], [H('STT'), H('Ngày'), HR('Trứng trắng'), HR('Giá trắng'), HR('Trứng đỏ'), HR('Giá đỏ'), HR('Vỡ'), HR('Thành tiền (đ)'), H('Ghi chú')]]);
+        D.L.forEach((r, i) => s2.push([i + 1, dmy(r.date), r.qty, r.price || '', r.red || '', r.red ? (r.redPrice || '') : '', r.broken || '', r.total, r.noPrice ? 'Thiếu giá ' + [r.qty > 0 && !r.price ? 'trắng' : '', r.red > 0 && !r.redPrice ? 'đỏ' : ''].filter(Boolean).join(', ') : '']));
         s2.push(['', B(`Cộng ${D.L.length} ngày`), BN(D.qW), '', BN(D.qR), '', BN(D.qB), BN(D.V)]);
-        return xlsxBlob([{ name: 'Tổng hợp', rows: s1, widths: [30, 18, 16, 16, 18, 18, 18] }, { name: 'Theo ngày', rows: s2, widths: [6, 12, 14, 12, 12, 12, 10, 18] }]);
+        return xlsxBlob([{ name: 'Tổng hợp', rows: s1, widths: [30, 18, 16, 16, 18, 18, 18] }, { name: 'Theo ngày', rows: s2, widths: [6, 12, 14, 12, 12, 12, 10, 18, 20] }]);
       }
       function rptFileName(D) { const f = D.label.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, ''); return `Bao-cao-${D.kind === 'sales' ? 'xuat-hang' : 'thu-chi'}-${f || 'ky'}`; }
       function rptOpen(kind) {
