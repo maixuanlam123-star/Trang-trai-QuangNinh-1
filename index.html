@@ -836,6 +836,41 @@
     .tc-legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: .82rem; color: #6b5442; font-weight: 700; margin: 2px 0 8px; }
     #tcChart .alt-svg { display: block; width: 100%; max-width: 640px; height: auto; margin: 0 auto 10px; }
     @media (max-width: 620px) { .tc-table td, .tc-table th { padding: 7px 6px; font-size: .84rem; } .tc-table td.tc-ind { padding-left: 12px; } .tc-month .hide-s { display: none; } }
+    /* Xuất báo cáo thu chi (khổ A4, in / lưu PDF / tải Excel) */
+    #rptView { position: fixed; inset: 0; z-index: 9000; background: #efe9e1; overflow: auto; -webkit-overflow-scrolling: touch; }
+    #rptView[hidden] { display: none; }
+    .rpt-bar { position: sticky; top: 0; z-index: 2; background: #fffaf3; border-bottom: 1px solid #e6d9c8; padding: 10px 14px; padding-top: max(10px, env(safe-area-inset-top)); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .rpt-bar .rpt-t { font-weight: 700; margin-right: auto; }
+    .rpt-page { background: #fff; color: #2b1d14; max-width: 210mm; margin: 16px auto; padding: 14mm 13mm; box-shadow: 0 2px 14px rgba(0,0,0,.12); font-size: 13px; }
+    .rpt-hd { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; }
+    .rpt-page h1 { text-align: center; font-size: 20px; margin: 18px 0 4px; letter-spacing: .5px; color: #7c2d12; }
+    .rpt-sub { text-align: center; margin: 0 0 14px; font-weight: 600; }
+    .rpt-page h3 { font-size: 14px; margin: 18px 0 6px; color: #7c2d12; border-bottom: 2px solid #f0dcc6; padding-bottom: 3px; }
+    .rpt-page h4 { font-size: 12.5px; margin: 10px 0 4px; }
+    .rpt-mu { color: #8a7a6c; font-weight: 400; }
+    .rpt-t2 { width: 100%; min-width: 0; border-collapse: collapse; font-size: 12px; }
+    .rpt-t2 th, .rpt-t2 td { border: 1px solid #e3d5c4; padding: 4px 6px; vertical-align: top; }
+    .rpt-t2 thead th { background: #fbf1e4; text-align: left; font-weight: 600; }
+    .rpt-t2 tfoot td, .rpt-t2 tr.rpt-tot td { background: #fbf1e4; font-weight: 700; }
+    .rpt-t2 .n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .rpt-t2 .c { text-align: center; } .rpt-t2 .nw { white-space: nowrap; } .rpt-t2 th.n { white-space: normal; }
+    .rpt-t2 .cat { color: #5b4a3c; font-size: 11.5px; }
+    .rpt-pos { color: #15803d; } .rpt-neg { color: #c2410c; }
+    .rpt-sum td { padding: 6px 8px; font-size: 13px; }
+    .rpt-det tbody tr:nth-child(even) { background: #fdfaf6; }
+    .rpt-sign { display: flex; justify-content: space-around; text-align: center; margin: 26px 0 60px; }
+    .rpt-foot { font-size: 11px; border-top: 1px dashed #e3d5c4; padding-top: 6px; }
+    @media (max-width: 640px) { .rpt-bar .rpt-t { display: none; } .rpt-bar { justify-content: flex-end; } .rpt-bar .button { padding: 8px 12px; } .rpt-page { padding: 14px 8px; margin: 8px 6px; font-size: 12px; } .rpt-t2 { font-size: 10.5px; } .rpt-t2 th, .rpt-t2 td { padding: 3px 4px; } .rpt-det .cat, .rpt-det th:nth-child(4), .rpt-mon tr > :nth-child(2) { display: none; } .rpt-mon td, .rpt-mon th { padding: 3px 2px; font-size: 10px; letter-spacing: -.2px; } .rpt-hd { font-size: 11px; } .rpt-page h1 { font-size: 17px; } }
+    @media print {
+      body.printing-rpt { background: #fff !important; }
+      body.printing-rpt > *:not(#rptView) { display: none !important; }
+      body.printing-rpt #rptView { position: static; overflow: visible; background: #fff; }
+      body.printing-rpt .rpt-bar { display: none; }
+      body.printing-rpt .rpt-page { box-shadow: none; margin: 0; max-width: none; padding: 0; }
+      body.printing-rpt .rpt-t2 thead { display: table-header-group; }
+      body.printing-rpt .rpt-t2 tr { break-inside: avoid; }
+      body.printing-rpt .rpt-page h3 { break-after: avoid; }
+    }
     @media print {
       body.printing-tc { background: #fff !important; }
       body.printing-tc * { visibility: hidden; }
@@ -1023,7 +1058,7 @@
       </div>
     </section>
     <button type="button" class="button button-primary" id="pwaInstall" hidden style="margin:10px 0 0;width:100%">📲 Cài app vào màn hình chờ</button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 10/12/2026-p<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 14/12/2026-a<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -1144,6 +1179,7 @@
         <label class="pb-field" id="finPFromWrap" hidden><span>Từ</span><input type="date" id="finPFrom"></label>
         <label class="pb-field" id="finPToWrap" hidden><span>đến</span><input type="date" id="finPTo"></label>
         <span class="pb-label" id="finPLabel"></span>
+        <button type="button" class="button button-secondary fin-rep" id="rptOpen" style="margin-left:auto">Xuất báo cáo</button>
       </div>
       <div class="report-kpis fin-rep" id="finKpis"></div>
       <p class="alt-note warn fin-rep" id="finWarn" hidden></p>
@@ -1582,6 +1618,10 @@
   <footer class="site-copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm</footer>
   </main>
 
+  <div id="rptView" hidden role="dialog" aria-modal="true" aria-label="Báo cáo thu chi">
+    <div class="rpt-bar"><span class="rpt-t">Báo cáo thu chi</span><button type="button" class="button button-primary" id="rptPrint">In / Lưu PDF</button><button type="button" class="button button-secondary" id="rptXlsx">Tải Excel</button><button type="button" class="button button-secondary" id="rptClose">Đóng</button></div>
+    <div id="rptOut"></div>
+  </div>
   <div class="toast" id="toast" role="status" aria-live="polite"><svg class="toast-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="m5 12 4 4L19 6"/></svg><span id="toastText"></span></div>
 
   <script>
@@ -2590,6 +2630,139 @@
         }
         renderFinTable();
       }
+      // ---------- XUẤT BÁO CÁO THU CHI (theo kỳ đang chọn ở Báo cáo thu chi): xem trên màn hình, In / Lưu PDF, Tải Excel ----------
+      const RPT_FARM = 'TRẠI GÀ QUẢNG NINH 1';
+      let rptData = null;
+      const rptThuLabel = r => r.pass ? 'Chuyển nhầm được hoàn lại' : r.kind === 'khac' ? KHAC_SUB_VN[khacSubOf(r)] : (THU_KIND_VN[r.kind] || 'Thu khác');
+      const rptChiLabel = r => String(r.cat || '').trim() || '(chưa phân loại)';
+      function rptBuild() {
+        const { chi, thu } = finData(), today = serverToday(), rg = finPRange(), all = !rg;
+        const dated = chi.concat(thu).filter(r => r.date && !r.future).map(r => r.date).sort();
+        let from = all ? (dated[0] || today) : rg.from, to = all ? today : rg.to;
+        if (from === '0000-01-01') from = dated[0] || today;
+        if (to > today) to = today;
+        const label = all ? 'Toàn bộ sổ' : rg.label;
+        const inR = r => all || (!!r.date && !r.future && r.date >= from && r.date <= to);
+        const before = r => !all && !!r.date && !r.future && r.date < from;
+        const byDate = (a, b) => (a.date || '9999').localeCompare(b.date || '9999') || a.row - b.row;
+        const T = thu.filter(inR).sort(byDate), C = chi.filter(inR).sort(byDate);
+        const open = sumBy(thu.filter(before), r => r.amount) - sumBy(chi.filter(before), r => r.amount);
+        const tT = sumBy(T, r => r.amount), tC = sumBy(C, r => r.amount);
+        const grp = (L, key) => { const g = new Map(); L.forEach(r => { const k = key(r), o = g.get(k) || { n: 0, v: 0 }; o.n++; o.v += r.amount; g.set(k, o); }); return [...g].map(([k, o]) => ({ k, n: o.n, v: o.v })).sort((a, b) => b.v - a.v); };
+        const months = [];
+        if (from.slice(0, 7) !== to.slice(0, 7)) {
+          let y = +from.slice(0, 4), m = +from.slice(5, 7); const ey = +to.slice(0, 4), em = +to.slice(5, 7); let bal = open;
+          while ((y < ey || (y === ey && m <= em)) && months.length < 240) {
+            const p = `${y}-${String(m).padStart(2, '0')}`, t = sumBy(T.filter(r => (r.date || '').startsWith(p)), r => r.amount), c = sumBy(C.filter(r => (r.date || '').startsWith(p)), r => r.amount);
+            months.push({ label: `${String(m).padStart(2, '0')}/${y}`, open: bal, t, c, close: bal + t - c }); bal += t - c;
+            if (++m > 12) { m = 1; y++; }
+          }
+          const undated = sumBy(T.filter(r => !r.date || r.future), r => r.amount) - sumBy(C.filter(r => !r.date || r.future), r => r.amount);
+          if (all && Math.round(undated)) months.push({ label: 'Khác*', open: null, t: sumBy(T.filter(r => !r.date || r.future), r => r.amount), c: sumBy(C.filter(r => !r.date || r.future), r => r.amount), close: null });
+        }
+        const odd = T.concat(C).filter(r => !r.date || r.future).length;
+        return { from, to, label, all, today, open, tT, tC, close: open + tT - tC, T, C, gT: grp(T, rptThuLabel), gC: grp(C, rptChiLabel), months, odd };
+      }
+      function rptHtml(D) {
+        const m = v => (v < 0 ? '−' : '') + numberFormat.format(Math.round(Math.abs(v))), e = escapeHtml;
+        const pct = (v, t) => t ? (v / t * 100).toFixed(1).replace('.', ',') + '%' : '';
+        const dt = r => r.date ? dmy(r.date) : (r.dateText || '—');
+        const gTable = (rows, tot, h) => `<table class="rpt-t2"><thead><tr><th class="c">STT</th><th>${h}</th><th class="n">Số khoản</th><th class="n">Số tiền (đ)</th><th class="n">Tỷ trọng</th></tr></thead><tbody>${rows.map((o, i) => `<tr><td class="c">${i + 1}</td><td>${e(o.k)}</td><td class="n">${o.n}</td><td class="n">${m(o.v)}</td><td class="n">${pct(o.v, tot)}</td></tr>`).join('') || '<tr><td colspan="5" class="c rpt-mu">Không có</td></tr>'}</tbody><tfoot><tr><td></td><td>Cộng</td><td class="n">${sumBy(rows, o => o.n)}</td><td class="n">${m(tot)}</td><td class="n">${tot ? '100%' : ''}</td></tr></tfoot></table>`;
+        const detail = (L, tot, lab, kind) => `<table class="rpt-t2 rpt-det"><thead><tr><th class="c">STT</th><th>Ngày</th><th>Nội dung</th><th>${kind}</th><th class="n">Số tiền (đ)</th></tr></thead><tbody>${L.map((r, i) => `<tr><td class="c">${i + 1}</td><td class="nw">${e(dt(r))}</td><td>${e(r.text || '—')}</td><td class="cat">${e(lab(r))}</td><td class="n">${m(r.amount)}</td></tr>`).join('') || '<tr><td colspan="5" class="c rpt-mu">Không có</td></tr>'}</tbody><tfoot><tr><td></td><td colspan="3">Cộng ${L.length} khoản</td><td class="n">${m(tot)}</td></tr></tfoot></table>`;
+        const sg = v => v < 0 ? 'rpt-neg' : 'rpt-pos', hasM = D.months.length > 1, sec = hasM ? ['IV', 'V'] : ['III', 'IV'];
+        const monthHtml = hasM ? `<h3>III. Theo tháng</h3><table class="rpt-t2 rpt-mon"><thead><tr><th>Tháng</th><th class="n">Tồn đầu tháng</th><th class="n">Thu</th><th class="n">Chi</th><th class="n">Chênh lệch</th><th class="n">Tồn cuối tháng</th></tr></thead><tbody>${D.months.map(o => `<tr><td>${o.label}</td><td class="n">${o.open === null ? '' : m(o.open)}</td><td class="n">${m(o.t)}</td><td class="n">${m(o.c)}</td><td class="n ${o.t - o.c < 0 ? 'rpt-neg' : ''}">${m(o.t - o.c)}</td><td class="n">${o.close === null ? '' : m(o.close)}</td></tr>`).join('')}</tbody><tfoot><tr><td>Cộng</td><td class="n">${m(D.open)}</td><td class="n">${m(D.tT)}</td><td class="n">${m(D.tC)}</td><td class="n ${D.tT - D.tC < 0 ? 'rpt-neg' : ''}">${m(D.tT - D.tC)}</td><td class="n">${m(D.close)}</td></tr></tfoot></table>${D.months.some(o => o.open === null) ? '<p class="rpt-foot">* Khác: khoản thiếu ngày hoặc ghi ngày ở tương lai.</p>' : ''}` : '';
+        return `<div class="rpt-page">
+          <div class="rpt-hd"><div><b>${RPT_FARM}</b><br><span class="rpt-mu">Quản lý trại gà</span></div><div class="rpt-mu" style="text-align:right">Ngày lập: ${dmy(D.today)}</div></div>
+          <h1>BÁO CÁO THU CHI</h1><p class="rpt-sub">${e(D.label)}<br><span class="rpt-mu">Từ ngày ${dmy(D.from)} đến ngày ${dmy(D.to)}</span></p>
+          <h3>I. Tổng hợp</h3>
+          <table class="rpt-t2 rpt-sum"><tbody>
+            <tr><td>1. Tồn quỹ đầu kỳ (theo sổ)</td><td class="n">${m(D.open)}</td></tr>
+            <tr><td>2. Tổng thu trong kỳ <span class="rpt-mu">(${D.T.length} khoản)</span></td><td class="n rpt-pos">${m(D.tT)}</td></tr>
+            <tr><td>3. Tổng chi trong kỳ <span class="rpt-mu">(${D.C.length} khoản)</span></td><td class="n rpt-neg">${m(D.tC)}</td></tr>
+            <tr><td>4. Chênh lệch thu − chi (2 − 3)</td><td class="n ${sg(D.tT - D.tC)}">${m(D.tT - D.tC)}</td></tr>
+            <tr class="rpt-tot"><td>5. Tồn quỹ cuối kỳ (1 + 4)</td><td class="n">${m(D.close)}</td></tr>
+          </tbody></table>
+          <h3>II. Thu chi theo loại</h3>
+          <h4>Thu theo loại</h4>${gTable(D.gT, D.tT, 'Loại thu')}
+          <h4>Chi theo mục</h4>${gTable(D.gC, D.tC, 'Mục chi')}
+          ${monthHtml}
+          <h3>${sec[0]}. Chi tiết các khoản thu</h3>${detail(D.T, D.tT, rptThuLabel, 'Loại')}
+          <h3>${sec[1]}. Chi tiết các khoản chi</h3>${detail(D.C, D.tC, rptChiLabel, 'Mục')}
+          <div class="rpt-sign"><div><b>Người lập biểu</b><br><i>(Ký, ghi rõ họ tên)</i></div><div><b>Chủ trại</b><br><i>(Ký, ghi rõ họ tên)</i></div></div>
+          <p class="rpt-foot rpt-mu">Số liệu lấy từ Sổ thu chi (Google Sheet). Tồn quỹ theo sổ = luỹ kế thu − luỹ kế chi từ đầu sổ, gồm cả vốn góp.${D.odd && !D.all ? ` Có ${D.odd} khoản thiếu ngày hoặc ghi ngày ở tương lai không nằm trong kỳ này.` : ''}</p>
+        </div>`;
+      }
+      // tệp .xlsx tự tạo (không cần thư viện): 3 trang tính Tổng hợp / Thu / Chi
+      function rptXlsx(D) {
+        const enc = new TextEncoder(), xe = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '');
+        const col = i => { let s = ''; i++; while (i) { const r = (i - 1) % 26; s = String.fromCharCode(65 + r) + s; i = (i - 1 - r) / 26; } return s; };
+        // ô: số → kiểu số; chuỗi → chữ; {v, s} → kiểu riêng. s: 1 đậm, 2 số, 3 số đậm, 4 tiêu đề, 5 đầu bảng, 6 phần trăm, 7 đầu bảng phải
+        const sheet = (rows, widths) => {
+          const body = rows.map((r, ri) => `<row r="${ri + 1}">${(r || []).map((c, ci) => {
+            if (c === null || c === undefined || c === '') return '';
+            const o = typeof c === 'object' ? c : { v: c }, ref = col(ci) + (ri + 1), s = o.s !== undefined ? o.s : typeof o.v === 'number' ? 2 : 0;
+            return typeof o.v === 'number' ? `<c r="${ref}" s="${s}"><v>${Math.round(o.v * 10000) / 10000}</v></c>` : `<c r="${ref}" s="${s}" t="inlineStr"><is><t xml:space="preserve">${xe(o.v)}</t></is></c>`;
+          }).join('')}</row>`).join('');
+          return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols>${widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${body}</sheetData><pageMargins left="0.5" right="0.5" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/></worksheet>`;
+        };
+        const B = v => ({ v, s: 1 }), BN = v => ({ v, s: 3 }), H = v => ({ v, s: 5 }), HR = v => ({ v, s: 7 }), P = (v, t) => ({ v: t ? v / t : 0, s: 6 });
+        const head = [[{ v: RPT_FARM, s: 1 }], [{ v: 'BÁO CÁO THU CHI', s: 4 }], [D.label], [`Từ ngày ${dmy(D.from)} đến ngày ${dmy(D.to)} · Ngày lập ${dmy(D.today)}`], []];
+        const s1 = head.concat([[B('I. Tổng hợp')],
+          ['', 'Tồn quỹ đầu kỳ (theo sổ)', '', D.open], ['', `Tổng thu trong kỳ (${D.T.length} khoản)`, '', D.tT], ['', `Tổng chi trong kỳ (${D.C.length} khoản)`, '', D.tC], ['', 'Chênh lệch thu − chi', '', D.tT - D.tC], ['', B('Tồn quỹ cuối kỳ'), '', BN(D.close)], [],
+          [B('II. Thu theo loại')], [H('STT'), H('Loại thu'), HR('Số khoản'), HR('Số tiền (đ)'), HR('Tỷ trọng')]]);
+        D.gT.forEach((o, i) => s1.push([i + 1, o.k, o.n, o.v, P(o.v, D.tT)])); s1.push(['', B('Cộng'), BN(sumBy(D.gT, o => o.n)), BN(D.tT)], []);
+        s1.push([B('Chi theo mục')], [H('STT'), H('Mục chi'), HR('Số khoản'), HR('Số tiền (đ)'), HR('Tỷ trọng')]);
+        D.gC.forEach((o, i) => s1.push([i + 1, o.k, o.n, o.v, P(o.v, D.tC)])); s1.push(['', B('Cộng'), BN(sumBy(D.gC, o => o.n)), BN(D.tC)]);
+        if (D.months.length > 1) {
+          s1.push([], [B('III. Theo tháng')], [H(''), H('Tháng'), HR('Tồn đầu tháng'), HR('Thu'), HR('Chi'), HR('Chênh lệch'), HR('Tồn cuối tháng')]);
+          D.months.forEach(o => s1.push(['', o.label, o.open === null ? '' : o.open, o.t, o.c, o.t - o.c, o.close === null ? '' : o.close]));
+          s1.push(['', B('Cộng'), BN(D.open), BN(D.tT), BN(D.tC), BN(D.tT - D.tC), BN(D.close)]);
+        }
+        s1.push([], ['', 'Người lập biểu', '', 'Chủ trại']);
+        const det = (L, tot, lab, kind, title) => { const r = head.concat([[B(title)], [H('STT'), H('Ngày'), H('Nội dung'), H(kind), HR('Số tiền (đ)')]]); L.forEach((x, i) => r.push([i + 1, x.date ? dmy(x.date) : (x.dateText || ''), x.text || '', lab(x), x.amount])); r.push(['', '', B(`Cộng ${L.length} khoản`), '', BN(tot)]); return r; };
+        const files = [
+          ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' + [1, 2, 3].map(i => `<Override PartName="/xl/worksheets/sheet${i}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('') + '</Types>'],
+          ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+          ['xl/workbook.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Tổng hợp" sheetId="1" r:id="rId1"/><sheet name="Thu" sheetId="2" r:id="rId2"/><sheet name="Chi" sheetId="3" r:id="rId3"/></sheets></workbook>'],
+          ['xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + [1, 2, 3].map(i => `<Relationship Id="rId${i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i}.xml"/>`).join('') + '<Relationship Id="rId9" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
+          ['xl/styles.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="0.0%"/></numFmts><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="15"/><color rgb="FF7C2D12"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFBF1E4"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="8"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="3" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="right"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'],
+          ['xl/worksheets/sheet1.xml', sheet(s1, [6, 44, 16, 18, 16, 16, 18])],
+          ['xl/worksheets/sheet2.xml', sheet(det(D.T, D.tT, rptThuLabel, 'Loại', 'Chi tiết các khoản thu'), [6, 12, 50, 30, 18])],
+          ['xl/worksheets/sheet3.xml', sheet(det(D.C, D.tC, rptChiLabel, 'Mục', 'Chi tiết các khoản chi'), [6, 12, 50, 40, 18])]
+        ];
+        // gói ZIP (không nén)
+        const crcT = rptXlsx.t || (rptXlsx.t = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; }));
+        const crc = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = crcT[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+        const parts = [], cen = []; let off = 0;
+        const u16 = v => [v & 255, (v >>> 8) & 255], u32 = v => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255];
+        files.forEach(([name, text]) => {
+          const nb = enc.encode(name), db = enc.encode(text), c = crc(db);
+          const common = [...u16(20), ...u16(0x0800), ...u16(0), ...u16(0), ...u16(0x21), ...u32(c), ...u32(db.length), ...u32(db.length), ...u16(nb.length), ...u16(0)];
+          const lh = new Uint8Array([...u32(0x04034b50), ...common]);
+          parts.push(lh, nb, db);
+          cen.push(new Uint8Array([...u32(0x02014b50), ...u16(20), ...common, ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(off)]), nb);
+          off += lh.length + nb.length + db.length;
+        });
+        const cenLen = cen.reduce((s, b) => s + b.length, 0);
+        const end = new Uint8Array([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length), ...u32(cenLen), ...u32(off), ...u16(0)]);
+        return new Blob(parts.concat(cen, [end]), { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+      }
+      function rptFileName(D) { const f = D.label.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, ''); return `Bao-cao-thu-chi-${f || 'ky'}`; }
+      function rptOpen() {
+        if (!fin.loaded) { showToast('Số liệu thu chi đang tải, thử lại sau giây lát.'); return; }
+        rptData = rptBuild(); $('rptOut').innerHTML = rptHtml(rptData);
+        $('rptView').hidden = false; $('rptView').scrollTop = 0; document.documentElement.style.overflow = 'hidden';
+      }
+      function rptClose() { $('rptView').hidden = true; document.documentElement.style.overflow = ''; }
+      $('rptOpen').addEventListener('click', rptOpen);
+      $('rptClose').addEventListener('click', rptClose);
+      document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !$('rptView').hidden) rptClose(); });
+      $('rptPrint').addEventListener('click', () => { const t = document.title; document.title = rptFileName(rptData); document.body.classList.add('printing-rpt'); setTimeout(() => { window.print(); setTimeout(() => { document.title = t; }, 500); }, 50); });
+      window.addEventListener('afterprint', () => document.body.classList.remove('printing-rpt'));
+      $('rptXlsx').addEventListener('click', () => {
+        try { const b = rptXlsx(rptData), url = URL.createObjectURL(b), a = document.createElement('a'); a.href = url; a.download = rptFileName(rptData) + '.xlsx'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000); showToast('Đã tải file Excel.'); }
+        catch (err) { showToast('Không tạo được file Excel: ' + (err && err.message || err)); }
+      });
       function finFiltered() {
         const { chi, thu } = finData(), list = (finKind === 'chi' ? chi : thu), q = ($('finQ').value || '').trim().toLowerCase(), ct = $('finCat').value, rg = finPRange();
         const qn = /^[\d.,\s]+$/.test(q) ? Number(q.replace(/[^\d]/g, '')) : 0;   // gõ số tiền (vd 106506000 hoặc 106.506.000) để tìm theo số tiền
