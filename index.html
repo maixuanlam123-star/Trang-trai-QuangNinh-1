@@ -1058,13 +1058,14 @@
         <button type="button" class="button button-secondary admin-only" id="usersOpen">Quản lý tài khoản</button>
         <button type="button" class="button button-secondary admin-only" id="diagOpen">Kiểm tra máy chủ</button>
         <button type="button" class="button button-secondary logged-only" id="pwOpen">Đổi mật khẩu</button>
+        <button type="button" class="button button-secondary logged-only" id="logoutOthers" title="Máy khác đang đăng nhập tài khoản này phải đăng nhập lại">Đăng xuất các máy khác</button>
         <button type="button" class="button button-plain logged-only" id="logoutButton">Đăng xuất</button>
       </div>
       <p class="help" id="syncMessage"></p>
       </div>
     </section>
     <button type="button" class="button button-primary" id="pwaInstall" hidden style="margin:10px 0 0;width:100%">📲 Cài app vào màn hình chờ</button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 15/12/2026-d<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 15/12/2026-e<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -2263,7 +2264,7 @@
       const CAT_COLORS = ['#d04a25', '#eab308', '#1f9d55', '#7a8594', '#b5391c', '#2f7fc1', '#8a5a2b', '#9b59b6', '#e67e22', '#16a085', '#c0a98a', '#34495e'];
 
       // Đời dữ liệu (gen) của máy chủ: đổi mỗi khi Sheet có thay đổi. Chỉ tải lại phần nào có gen khác bản đang có.
-      let srvGen = '', listGen = '', finGen = '', labGen = '';
+      let srvGen = '', srvFin = '', srvLab = '', listGen = '', finGen = '', labGen = '';   // đời dữ liệu máy chủ (chung + từng nhóm) và đời của bản đang có trong máy
       function loadFinCache() { try { const c = JSON.parse(localStorage.getItem(FIN_KEY)); if (c && Array.isArray(c.sales)) fin = { ...fin, ...c, loaded: true }; } catch (_) { /* bỏ qua */ } }
       function clearFin() { fin = { sales: [], chi: [], thu: [], holders: [], loaded: false, error: '' }; try { localStorage.removeItem(FIN_KEY); } catch (_) { /* bỏ qua */ } }
       async function loadFin(fresh) {
@@ -4494,8 +4495,8 @@
       function freshen() {
         const finView = curView === 'sales' || curView === 'fin' || curView === 'tc';
         const editing = altEditing();
-        if (finView && !editing && (!fin.loaded || !srvGen || finGen !== srvGen)) loadFin();
-        if (curView === 'lab' && $('labModal').hidden && !labBusyRead && (!lab.loaded || !srvGen || labGen !== srvGen)) loadLab();
+        if (finView && !editing && (!fin.loaded || !srvGen || finGen !== (srvFin || srvGen))) loadFin();
+        if (curView === 'lab' && $('labModal').hidden && !labBusyRead && (!lab.loaded || !srvGen || labGen !== (srvLab || srvGen))) loadLab();
       }
       let reportOn = false, rateRange = 30, rateHover = -1, rateGeo = null;
       const RC = { rate: '#1f9d55', avg: '#7a8594', min: '#f0a30a', std: '#7b8794' };
@@ -4561,8 +4562,8 @@
         paintNav();
         setMenu(false);
         if (reportOn) { renderReport(computedRecords()); window.scrollTo({ top: 0 }); }
-        if (curView === 'sales' || curView === 'fin' || curView === 'tc') { renderAlt(); if (!fin.loaded || !srvGen || finGen !== srvGen) loadFin(); window.scrollTo({ top: 0 }); }
-        if (curView === 'lab') { renderLab(); if (!lab.loaded || !srvGen || labGen !== srvGen) loadLab(); window.scrollTo({ top: 0 }); }
+        if (curView === 'sales' || curView === 'fin' || curView === 'tc') { renderAlt(); if (!fin.loaded || !srvGen || finGen !== (srvFin || srvGen)) loadFin(); window.scrollTo({ top: 0 }); }
+        if (curView === 'lab') { renderLab(); if (!lab.loaded || !srvGen || labGen !== (srvLab || srvGen)) loadLab(); window.scrollTo({ top: 0 }); }
         saveNav();
       }
       function setupCanvas(canvas) {
@@ -4950,22 +4951,25 @@
       // Kiểm tra nhẹ mỗi vài giây: chỉ hỏi "số phiên bản" của hàng chờ duyệt; có thay đổi mới tải lại số liệu
       // MỘT vòng hỏi nhẹ duy nhất (không mở Google Sheet): hỏi "đời dữ liệu" + hàng chờ duyệt; chỉ khi có thay đổi mới tải số liệu.
       // Đang xem: 10 giây/lần (nhập liệu 20 giây); app ẩn: quản trị 60 giây/lần (để báo số liệu chờ duyệt), người khác không hỏi.
-      let quickBusy = false, lastQuick = 0, lastFull = 0, listFailN = 0, listFailAt = 0;
+      let quickBusy = false, lastQuick = 0, lastFull = 0, listFailN = 0, listFailAt = 0, pollFailN = 0, pollJit = 1;
       async function quickPoll(now) {
         if (quickBusy || sync.def || !sync.role || !syncReady() || pulling || syncing || apvBusy) return;   // yêu cầu trước chưa xong thì không gửi chồng
         const hidden = document.visibilityState === 'hidden';
         if (hidden && !isAdmin()) return;
-        const gap = hidden ? 60000 : isEntry() ? 20000 : 10000;
+        // lỗi mạng liên tiếp: thưa dần (×2, tối đa 2 phút) + lệch ngẫu nhiên ±15% để các máy không cùng hỏi một lúc
+        const gap = Math.min(120000, (hidden ? 60000 : isEntry() ? 20000 : 10000) * Math.pow(2, Math.min(pollFailN, 4))) * pollJit;
         if (now !== true && Date.now() - lastQuick < gap - 500) return;
         lastQuick = Date.now(); quickBusy = true;
         try {
-          const res = await callScript({ action: 'subs' });
+          const res = await callScript({ action: 'subs' }); pollFailN = 0; pollJit = 0.85 + Math.random() * 0.3;
           const g = res && res.gen !== undefined ? String(res.gen) : '', old = !g && Date.now() - lastFull > 45000;   // máy chủ cũ chưa có gen: 45 giây tải 1 lần như trước
           if (g) srvGen = g;
+          // máy chủ từ 15/12-b: đời TỪNG NHÓM (gl Trang trại, gs Xuất hàng/Thu chi, gb Xét nghiệm) → chỉ tải lại phần đã đổi
+          const gl = res && res.gl ? String(res.gl) : g; srvFin = res && res.gs ? String(res.gs) : g; srvLab = res && res.gb ? String(res.gb) : g;
           const waitList = listFailN && Date.now() - listFailAt < Math.min(300000, 30000 * Math.pow(2, listFailN - 1));   // vừa lỗi: chờ 30 giây, 1, 2, 4… tối đa 5 phút
-          if (!waitList && ((res && res.ver !== undefined && String(res.ver) !== subsVer) || (g && g !== listGen) || old)) { lastFull = Date.now(); await pullSync(); if (old) { finGen = ''; labGen = ''; } }
+          if (!waitList && ((res && res.ver !== undefined && String(res.ver) !== subsVer) || (gl && gl !== listGen) || old)) { lastFull = Date.now(); await pullSync(); if (old) { finGen = ''; labGen = ''; } }
           if (!hidden) freshen();
-        } catch (error) { if (isAuthError(error)) forceLogout('Mật khẩu không còn hiệu lực. Hãy đăng nhập lại.'); }
+        } catch (error) { if (isAuthError(error)) forceLogout('Phiên đăng nhập đã hết hạn hoặc mật khẩu đã đổi. Hãy đăng nhập lại.'); else { pollFailN++; pollJit = 0.85 + Math.random() * 0.3; } }
         finally { quickBusy = false; }
       }
       setInterval(quickPoll, 5000);
@@ -5043,8 +5047,16 @@
         if (!DEFAULT_SYNC_URL || sync.url !== DEFAULT_SYNC_URL) $('syncUrlBox').hidden = false;   // chưa cài sẵn hoặc đang dùng địa chỉ khác thì hiện ô nhập
         else $('syncUrlChg').hidden = false;
         $('syncUrlChg').addEventListener('click', () => { $('syncUrlBox').hidden = false; $('syncUrlChg').hidden = true; syncEls.url.focus(); syncEls.url.select(); });
-        syncEls.url.value = sync.url; syncEls.token.value = sync.token;
+        syncEls.url.value = sync.url; syncEls.token.value = isSess(sync.token) ? '' : sync.token;   // A11: ô mật khẩu không hiện mã phiên
         applyRole(); refreshSyncStatus();
+      }
+      // A11: máy lưu MÃ PHIÊN ('s1.…') do máy chủ cấp, không lưu mật khẩu. Máy còn lưu mật khẩu (bản cũ) → tự đổi sang phiên.
+      const isSess = t => String(t || '').indexOf('s1.') === 0;
+      async function upgradeSession() {
+        if (!sync.role || !sync.token || isSess(sync.token) || !syncReady()) return;
+        const pw = sync.token;
+        try { const r = await callScript({ action: 'login' }); if (r && r.sess && sync.token === pw) { sync.token = r.sess; saveSync(); if (syncEls.token.value === pw) syncEls.token.value = ''; } }
+        catch (e) { if (isAuthError(e)) forceLogout('Mật khẩu không còn hiệu lực. Hãy đăng nhập lại.'); }   // lỗi mạng: lần mở app sau thử lại
       }
       function saveSync() { try { localStorage.setItem(SYNC_KEY, JSON.stringify(sync)); } catch (_) { /* bỏ qua */ } }
       function syncReady() { return /^https:\/\/script\.google\.com\/.+\/exec$/.test(sync.url) && sync.token.length > 0; }
@@ -5061,8 +5073,24 @@
       // chờ tối đa 15 giây rồi GỬI LẠI một lần (lần gửi lại thường về ngay), thay vì đứng chờ 60 giây rồi báo lỗi.
       try { const lg = document.querySelector('.brand-mark img'); if (lg) { document.querySelectorAll('img[data-logo]').forEach(i => { i.src = lg.src; }); const f = document.getElementById('favIcon'); if (f) f.href = lg.src; } } catch (_) { /* bỏ qua */ }
       const READ_ACTIONS = { list: 1, finList: 1, labList: 1, subs: 1, usersList: 1, accessLog: 1, labFile: 1, ping: 1, login: 1, diag: 1 };
-      async function callScript(payload, retried) {
-        const rd = !!READ_ACTIONS[payload.action] && payload.action !== 'labFile' && payload.action !== 'diag';
+ 
+      // A15–A17: (1) đọc giống hệt đang chờ → dùng chung một yêu cầu (single-flight); (2) đo thời gian từng loại yêu cầu (p50/p95, xem ở Kiểm tra máy chủ)
+      const inflight = new Map(), perfLog = {};
+      function perfAdd(action, ms, ok) { const l = perfLog[action] || (perfLog[action] = []); l.push({ ms, ok }); if (l.length > 60) l.shift(); }
+      function perfRows() {
+        const q = (a, p) => a[Math.min(a.length - 1, Math.floor(p * (a.length - 1) + 0.5))];
+        return Object.keys(perfLog).sort().map(k => { const a = perfLog[k].filter(x => x.ok).map(x => x.ms).sort((x, y) => x - y), bad = perfLog[k].length - a.length; return a.length ? [k, a.length, q(a, 0.5), q(a, 0.95), bad] : [k, 0, 0, 0, bad]; });
+      }
+      function callScript(payload, retried) {
+        if (!retried && READ_ACTIONS[payload.action] && payload.action !== 'login' && payload.action !== 'diag') {
+          const key = payload.action + '|' + sync.token.slice(-12) + '|' + JSON.stringify(payload);
+          if (inflight.has(key)) return inflight.get(key);
+          const pr = callScriptRaw(payload).finally(() => inflight.delete(key)); inflight.set(key, pr); return pr;
+        }
+        return callScriptRaw(payload, retried);
+      }
+      async function callScriptRaw(payload, retried) {
+        const t0 = Date.now(), rd = !!READ_ACTIONS[payload.action] && payload.action !== 'labFile' && payload.action !== 'diag';
         const ac = typeof AbortController === 'function' ? new AbortController() : null, timer = ac ? setTimeout(() => ac.abort(), rd && !retried ? 15000 : 60000) : 0;
         let data;
         try {
@@ -5071,9 +5099,11 @@
         } catch (error) {
           const net = !(error instanceof SyntaxError) && (rd || !(error && error.name === 'AbortError'));   // đọc: hết 15 giây cũng gửi lại
           // Lỗi mạng ("Failed to fetch"): sóng yếu, đổi Wi-Fi/4G, hoặc Google đang bận. Chỉ ĐỌC số liệu thì tự thử lại một lần (ghi thì không, tránh ghi trùng).
-          if (net && !retried && READ_ACTIONS[payload.action]) { if (timer) clearTimeout(timer); await new Promise(r => setTimeout(r, 1500)); return callScript(payload, true); }
+          if (net && !retried && READ_ACTIONS[payload.action]) { if (timer) clearTimeout(timer); await new Promise(r => setTimeout(r, 1000 + Math.random() * 1500)); return callScriptRaw(payload, true); }   // chờ 1–2,5 giây (lệch ngẫu nhiên) rồi thử lại
+          perfAdd(payload.action, Date.now() - t0, false);
           throw new Error(error && error.name === 'AbortError' ? 'Google phản hồi quá lâu (quá 60 giây). Hãy thử lại.' : (error instanceof SyntaxError ? 'Google trả về trang lỗi (có thể đang bận hoặc cần triển khai lại). Hãy thử lại sau vài giây.' : 'Không kết nối được máy chủ Google (mạng chập chờn hoặc Google đang bận). App sẽ tự thử lại.'));
         } finally { if (timer) clearTimeout(timer); }
+        perfAdd(payload.action, Date.now() - t0, !!data.ok);
         if (!data.ok) { const e = new Error(data.error || 'Google Sheet báo lỗi'); e.srv = true; e.conflict = !!data.conflict; throw e; }   // máy chủ đã chạy và trả lời: kết quả chắc chắn
         return data;
       }
@@ -5209,7 +5239,7 @@
         if (a.length < 6) { altMsg($('pwMsg'), 'Mật khẩu phải có ít nhất 6 ký tự.', true); return; }
         if (a !== b) { altMsg($('pwMsg'), 'Hai lần nhập không giống nhau.', true); return; }
         $('pwSave').disabled = true; altMsg($('pwMsg'), 'Đang lưu…');
-        try { const wasDef = !!sync.def; await callScript({ action: 'passChange', pass: a }); sync.token = a; sync.def = false; saveSync(); syncEls.token.value = a; pwClose(); showToast('Đã đổi mật khẩu. Lần sau đăng nhập bằng mật khẩu mới.'); if (wasDef) { applyRole(); render(); setSyncMessage('Đã đổi mật khẩu. Đang tải số liệu…', false); pullSync(true); loadFin(true); loadLab(); } }
+        try { const wasDef = !!sync.def; const pr = await callScript({ action: 'passChange', pass: a }); sync.token = pr && pr.sess ? String(pr.sess) : a; sync.def = false; saveSync(); syncEls.token.value = ''; pwClose(); showToast('Đã đổi mật khẩu. Lần sau đăng nhập bằng mật khẩu mới.'); if (wasDef) { applyRole(); render(); setSyncMessage('Đã đổi mật khẩu. Đang tải số liệu…', false); pullSync(true); loadFin(true); loadLab(); } }
         catch (error) { $('pwSave').disabled = false; altMsg($('pwMsg'), String(error && error.message || error).replace(/^Không được lưu: /, ''), true); }
       });
       let usersData = [];
@@ -5231,7 +5261,7 @@
         const v = f => row.querySelector(`[data-uf="${f}"]`).value.trim(), pass = v('pass');
         if (pass && pass.length < 6) { altMsg($('usersMsg'), 'Mật khẩu phải có ít nhất 6 ký tự.', true); return; }
         const r = await usersCall({ action: 'userSave', user: { id, name: v('name'), role: u.me ? u.role : v('role'), pass } }, 'Đã lưu ' + v('name') + (pass ? ' – mật khẩu mới: «' + pass + '» (phân biệt chữ HOA / thường)' : '') + '.');
-        if (r && u.me) { sync.name = v('name'); if (pass) { sync.token = pass; sync.def = false; syncEls.token.value = pass; } saveSync(); refreshSyncStatus(); }
+        if (r && u.me) { sync.name = v('name'); if (pass) { sync.token = r.sess ? String(r.sess) : pass; sync.def = false; syncEls.token.value = ''; } saveSync(); refreshSyncStatus(); }
       });
       $('unAdd').addEventListener('click', async () => {
         const name = $('unName').value.trim(), pass = $('unPass').value.trim();
@@ -5252,7 +5282,9 @@
           const t1 = Date.now(); let lv = ''; try { const l = await callScript({ action: 'list' }); lv = (l.records || []).length + ' ngày' + (l.stale ? ' · bản gần nhất (máy chủ đang bận)' : '') + (l.ms !== undefined ? ' · máy chủ xử lý ' + l.ms + ' ms' : ''); } catch (e) { lv = 'LỖI: ' + e.message; }
           rows.push(['Tải sổ Trang trại như app', Date.now() - t1, lv]);
         } catch (e) { rows.push(['Gọi máy chủ', Date.now() - t0, 'LỖI: ' + (e && e.message || e)]); }
-        box.innerHTML = '<table>' + rows.map(([b, ms, v]) => `<tr><td>${escapeHtml(b)}<br><small>${escapeHtml(String(v || ''))}</small></td><td class="ms ${ms > 5000 ? 'slow' : ''}">${(ms / 1000).toFixed(1).replace('.', ',')} giây</td></tr>`).join('') + '</table>';
+        const sec = ms => (ms / 1000).toFixed(1).replace('.', ',') + ' giây', pr = perfRows();
+        box.innerHTML = '<table>' + rows.map(([b, ms, v]) => `<tr><td>${escapeHtml(b)}<br><small>${escapeHtml(String(v || ''))}</small></td><td class="ms ${ms > 5000 ? 'slow' : ''}">${sec(ms)}</td></tr>`).join('') + '</table>'
+          + (pr.length ? '<h4 style="margin:14px 0 6px">Thời gian thật trên máy này (từ lúc mở app)</h4><table>' + pr.map(([k, n, p50, p95, bad]) => `<tr><td>${escapeHtml(k)}<br><small>${n} lần${bad ? ` · ${bad} lần lỗi` : ''} · thường (p50) ${sec(p50)}</small></td><td class="ms ${p95 > 5000 ? 'slow' : ''}">chậm nhất 95%: ${sec(p95)}</td></tr>`).join('') + '</table>' : '');
       });
       $('diagClose').addEventListener('click', () => { $('diagModal').hidden = true; });
       $('diagModal').addEventListener('click', e => { if (e.target === $('diagModal')) $('diagModal').hidden = true; });
@@ -5270,6 +5302,7 @@
           // Đổi người đăng nhập: bỏ số liệu của người trước (kể cả Xuất hàng / Thu chi / Xét nghiệm lưu trong máy)
           if (String(result.name || '') !== prev.name || prev.token !== sync.token) { clearFin(); clearLab(); listGen = ''; finGen = ''; labGen = ''; }
           state = { version: DATA_VERSION, initialFlock: 0, records: [], alerts: { ...DEFAULT_ALERTS } };
+          if (result.sess) { sync.token = String(result.sess); syncEls.token.value = ''; }   // A11: giữ mã phiên, bỏ mật khẩu khỏi máy
           sync.role = ['admin', 'entry'].includes(result.role) ? result.role : 'viewer'; sync.mgr = sync.role === 'admin' && !!result.mgr; sync.name = String(result.name || ''); sync.def = !!result.def; if (result.srv) showSrv(result.srv); sync.today = String(result.today || ''); sync.pending = {}; sync.flockPending = false; subs = []; saveState(); saveSync();
           applyRole(); resetForm(); render(); refreshSyncStatus();
           if (sync.role === 'admin' && window.Notification && Notification.permission === 'default') { try { Notification.requestPermission(); } catch (_) { /* bỏ qua */ } }
@@ -5287,9 +5320,17 @@
           setSyncMessage(isAuthError(error) ? 'Mật khẩu không đúng.' : `Không kết nối được: ${error.message}`, true);
         }
       });
+      $('logoutOthers').addEventListener('click', async () => {
+        if (!window.confirm('Đăng xuất tài khoản "' + (sync.name || '') + '" trên MỌI máy khác? Máy này vẫn giữ đăng nhập.')) return;
+        try {
+          if (!isSess(sync.token)) await upgradeSession();
+          const r = await callScript({ action: 'logoutOthers' }); showToast(`Đã đăng xuất ${r.n || 0} phiên trên các máy khác.`);
+        } catch (e) { if (isAuthError(e)) { forceLogout('Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.'); return; } showToast('Chưa làm được: ' + (e && e.message || e)); }
+      });
       syncEls.refresh.addEventListener('click', () => { pullSync(true, true); if (!isEntry()) loadFin(true); });
       syncEls.logout.addEventListener('click', () => {
         if (Object.keys(sync.pending).length && !window.confirm('Còn số liệu chưa gửi lên Google Sheet và sẽ mất nếu đăng xuất. Vẫn đăng xuất?')) return;
+        if (isSess(sync.token) && syncReady()) callScript({ action: 'logout' }).catch(() => { /* phiên tự hết hạn sau 90 ngày */ });   // A11: huỷ phiên trên máy chủ
         forceLogout(''); setSyncMessage('Đã đăng xuất.', false);
       });
       syncEls.all.addEventListener('click', async () => {
@@ -5308,7 +5349,7 @@
 
       loadFinCache(); loadLabCache(); loadState(); resetForm(); render(); loadSync();
       if (sync.def) { clearFin(); clearLab(); state = { version: DATA_VERSION, initialFlock: 0, records: [], alerts: { ...DEFAULT_ALERTS } }; applyRole(); render(); setSyncMessage('Bạn đang dùng mật khẩu tạm. Hãy đổi mật khẩu để bắt đầu dùng app.', true); setTimeout(() => pwOpenModal(true), 400); }
-      restoreNav(); pullSync();
+      restoreNav(); pullSync(); setTimeout(upgradeSession, 1500);
       // nút cài app (trình duyệt cho phép cài thì mới hiện)
       let pwaEvt = null;
       window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); pwaEvt = e; if (window.matchMedia('(pointer: coarse)').matches) $('pwaInstall').hidden = false; });   // chỉ gợi ý cài trên điện thoại/máy tính bảng; máy tính vẫn cài được từ biểu tượng trên thanh địa chỉ

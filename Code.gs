@@ -46,7 +46,7 @@ const ENTRIES = {
 };
 const DEFAULT_PASS = 'admin';
 const APP_URL = 'https://maixuanlam123-star.github.io/Trang-trai-QuangNinh-1/';
-const SERVER_VERSION = '15/12/2026-a';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
+const SERVER_VERSION = '15/12/2026-b';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
 const DEFAULT_FLOCK = 38950;   // Số gà đầu kỳ mặc định khi chưa ai lưu
 
 const ROLE_KEYS = ['admin', 'mgr', 'viewer', 'entry'];
@@ -81,11 +81,56 @@ function usersLoad_() {
   return list;
 }
 function usersSave_(list) { usersMemo_ = list; PropertiesService.getScriptProperties().setProperty('users', JSON.stringify(list)); }
+// ===== PHIÊN ĐĂNG NHẬP (A11) =====
+// Đăng nhập bằng mật khẩu → máy chủ cấp MÃ PHIÊN ngẫu nhiên 's1.' + 64 ký tự; app chỉ lưu mã phiên, KHÔNG lưu mật khẩu.
+// Lưu ở Script Properties khoá 'ss:<băm mã phiên>' (không lưu mã gốc): { u: id người, v: dấu mật khẩu, t: lúc tạo, a: lần dùng gần nhất, d: mã máy, n: tên máy }.
+// Phiên hết hiệu lực khi: đổi mật khẩu / quản trị đặt lại mật khẩu / datLaiMatKhau (dấu mật khẩu đổi), xoá tài khoản,
+// đăng xuất, "Đăng xuất các máy khác", hoặc không dùng quá SESS_DAYS ngày.
+const SESS_PREFIX = 's1.', SESS_DAYS = 90, SESS_MAX = 300;
+const whoOf_ = function (u) { return { role: u.role === 'mgr' ? 'admin' : u.role, mgr: u.role === 'mgr', name: u.name, id: u.id, def: !!u.def }; };
+function sessKey_(sid) { return 'ss:' + Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(sid), Utilities.Charset.UTF_8)).replace(/[^A-Za-z0-9]/g, '').slice(0, 32); }
+function sessMark_(u) { return String(u.salt || '').slice(0, 8) + (u.def ? 'd' : ''); }
+function sessNew_(u, body) {
+  const sid = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '').toLowerCase(), now = Date.now(), p = PropertiesService.getScriptProperties();
+  const rec = { u: u.id, v: sessMark_(u), t: now, a: now, d: cleanText_(body && body.did, 16), n: cleanText_(body && body.dev, 40) };
+  p.setProperty(sessKey_(sid), JSON.stringify(rec));
+  try { if (Math.random() < 0.1) sessPurge_(null, ''); } catch (e) { /* dọn sau */ }
+  return SESS_PREFIX + sid;
+}
+// xoá phiên: hết hạn / không còn hợp lệ (who = null), hoặc mọi phiên của một người trừ phiên keepKey
+function sessPurge_(uid, keepKey) {
+  const p = PropertiesService.getScriptProperties(), all = p.getProperties(), users = usersLoad_(), now = Date.now(), keys = Object.keys(all).filter(function (k) { return k.indexOf('ss:') === 0; });
+  let n = 0;
+  keys.sort(function (a, b) { return (JSON.parse(all[a] || '{}').a || 0) - (JSON.parse(all[b] || '{}').a || 0); });
+  keys.forEach(function (k, i) {
+    let r = null; try { r = JSON.parse(all[k]); } catch (e) { r = null; }
+    const u = r && users.find(function (x) { return x.id === r.u; });
+    const dead = !r || !u || sessMark_(u) !== r.v || now - (r.a || 0) > SESS_DAYS * 864e5 || keys.length - i > SESS_MAX;
+    if (dead || (uid && r.u === uid && k !== keepKey)) { p.deleteProperty(k); try { CacheService.getScriptCache().remove(k); } catch (e) { /* bỏ qua */ } n++; }
+  });
+  return n;
+}
+function sessWho_(token) {
+  const sid = String(token).slice(SESS_PREFIX.length);
+  if (!/^[0-9a-f]{64}$/.test(sid)) return null;
+  const k = sessKey_(sid), p = PropertiesService.getScriptProperties();
+  let c = null; try { c = CacheService.getScriptCache(); } catch (e) { c = null; }   // không có bộ nhớ đệm thì đọc thẳng Script Properties
+  let raw = null; try { raw = c && c.get(k); } catch (e) { raw = null; }
+  if (!raw) raw = p.getProperty(k);
+  if (!raw) return null;
+  let r = null; try { r = JSON.parse(raw); } catch (e) { return null; }
+  const u = usersLoad_().find(function (x) { return x.id === r.u; }), now = Date.now();
+  if (!u || sessMark_(u) !== r.v || now - (r.a || 0) > SESS_DAYS * 864e5) { p.deleteProperty(k); try { if (c) c.remove(k); } catch (e) { /* bỏ qua */ } return null; }
+  if (now - (r.a || 0) > 864e5) { r.a = now; raw = JSON.stringify(r); p.setProperty(k, raw); }   // ghi "lần dùng gần nhất" tối đa 1 lần/ngày
+  try { if (c) c.put(k, raw, 600); } catch (e) { /* bỏ qua */ }
+  const w = whoOf_(u); w.sess = k; return w;
+}
 function roleOf_(token) {
   const t = String(token || '');
   if (!t) return null;
+  if (t.indexOf(SESS_PREFIX) === 0) return sessWho_(t);   // mã phiên: không thử như mật khẩu
   const list = usersLoad_();
-  const who = function (u) { return { role: u.role === 'mgr' ? 'admin' : u.role, mgr: u.role === 'mgr', name: u.name, id: u.id, def: !!u.def }; };
+  const who = whoOf_;
   for (let i = 0; i < list.length; i++) {
     const u = list[i];
     if (u.hash === passHash_(u.salt, t)) return who(u);
@@ -116,7 +161,7 @@ function usersAct_(who, action, body) {
     if (pw === DEFAULT_PASS) return reject_('hãy chọn mật khẩu khác "' + DEFAULT_PASS + '".');
     if (used(pw, me.id)) return reject_('mật khẩu này trùng với tài khoản khác, hãy chọn mật khẩu khác.');
     me.salt = newSalt_(); me.hash = passHash_(me.salt, pw); me.def = 0; usersSave_(list);
-    return out_({ ok: true });
+    return out_({ ok: true, sess: sessNew_(me, body) });   // mọi phiên cũ của người này hết hiệu lực (dấu mật khẩu đổi); máy đang dùng nhận phiên mới
   }
   if (who.role !== 'admin' || who.mgr) return out_({ ok: false, error: 'Chỉ quản trị viên mới quản lý được tài khoản.' });
   if (action === 'usersList') return out_({ ok: true, users: view() });
@@ -133,7 +178,9 @@ function usersAct_(who, action, body) {
     if (cur) { cur.name = name; cur.role = role; if (pw) { cur.salt = newSalt_(); cur.hash = passHash_(cur.salt, pw); cur.def = pw === DEFAULT_PASS ? 1 : 0; } }
     else list.push(userMake_(name, role, pw));
     usersSave_(list);
-    return out_({ ok: true, users: view() });
+    const res = { ok: true, users: view() };
+    if (cur && pw && cur.id === who.id) res.sess = sessNew_(cur, body);   // tự đặt mật khẩu mới cho chính mình: phiên cũ hết, nhận phiên mới
+    return out_(res);
   }
   if (action === 'userDel') {
     const cur = list.find(function (x) { return x.id === String(body.id || ''); });
@@ -141,6 +188,7 @@ function usersAct_(who, action, body) {
     if (cur.id === who.id) return reject_('không xoá được chính tài khoản đang đăng nhập.');
     if (cur.role === 'admin' && list.filter(function (x) { return x.role === 'admin'; }).length < 2) return reject_('phải còn ít nhất một quản trị viên.');
     usersSave_(list.filter(function (x) { return x !== cur; }));
+    try { sessPurge_(cur.id, ''); } catch (e) { /* phiên của người bị xoá vẫn tự hết vì không còn tài khoản */ }
     return out_({ ok: true, users: list.filter(function (x) { return x !== cur; }).map(function (u) { return { id: u.id, name: u.name, role: u.role, def: !!u.def, me: u.id === who.id }; }) });
   }
   return reject_('thao tác không hợp lệ.');
@@ -157,16 +205,38 @@ const TZ_VN = 'Asia/Ho_Chi_Minh';
 // Mỗi lần ai đó GHI (qua app) thì đổi "đời" bộ nhớ đệm -> mọi người thấy số mới ngay.
 // Nếu bạn sửa thẳng trong Google Sheet, app sẽ thấy sau tối đa ~45 giây.
 const CACHE_SECONDS = 21600;   // 6 giờ (tối đa của Google). An toàn vì mọi lần ghi (qua app, hoặc sửa tay trong Sheet → onEdit) đều đổi "đời" (gen) nên dữ liệu cũ không bao giờ được dùng lại. Trước 10/12-d là 10 phút → mở app sau 10 phút luôn phải dựng lại sổ Trang trại (3–4 giây).
-function cacheGen_() {
+// "Đời" dữ liệu TÁCH THEO NHÓM (A15–A17): F = sổ Trang trại (+ hàng chờ duyệt), S = Xuất hàng / Thu chi, L = Xét nghiệm.
+// Ghi vào nhóm nào chỉ đổi đời nhóm đó → các máy chỉ tải lại đúng phần đã đổi. Khoá 'gen' (chung) vẫn giữ: bản Code.gs cũ
+// đang dán trong Apps Script có onEdit chỉ đổi 'gen' → mọi nhóm đều ghép 'gen' vào nên sửa tay trong Sheet vẫn làm mới tất cả.
+const GEN_KEYS = { F: 'genF', S: 'genS', L: 'genL' };
+function genRead_() {
   try {
-    const c = CacheService.getScriptCache(); let g = c.get('gen');
-    if (!g) { g = String(Date.now()); c.put('gen', g, 21600); }
-    return g;
-  } catch (e) { return '0'; }
+    const c = CacheService.getScriptCache(), m = c.getAll(['gen', 'genF', 'genS', 'genL']) || {}, put = {}, mk = function () { return String(Date.now()) + Math.floor(Math.random() * 1000); };
+    ['gen', 'genF', 'genS', 'genL'].forEach(function (k) { if (!m[k]) { m[k] = mk(); put[k] = m[k]; } });
+    if (Object.keys(put).length) c.putAll(put, 21600);
+    return m;
+  } catch (e) { return { gen: '0', genF: '0', genS: '0', genL: '0' }; }
 }
-function bumpGen_() { try { CacheService.getScriptCache().put('gen', String(Date.now()) + Math.floor(Math.random() * 1000), 21600); } catch (e) { /* bỏ qua */ } }
-// Ai đó sửa thẳng trong Google Sheet -> đổi đời bộ nhớ đệm ngay để app thấy số mới (Google tự gọi hàm này mỗi lần sửa ô bằng tay)
-function onEdit(e) { bumpGen_(); }
+// đời của từng nhóm: F = gen.genF; S = gen.genF.genS (số trứng Xuất hàng lấy từ sổ Trang trại); L = gen.genL; '' = cả ba (cho app cũ)
+function cacheGen_(kind) {
+  const m = genRead_();
+  if (kind === 'F') return m.gen + '.' + m.genF;
+  if (kind === 'S') return m.gen + '.' + m.genF + '.' + m.genS;
+  if (kind === 'L') return m.gen + '.' + m.genL;
+  return m.gen + '.' + m.genF + '.' + m.genS + '.' + m.genL;
+}
+function bumpGen_(kinds) {   // không truyền nhóm = đổi tất cả
+  try {
+    const v = String(Date.now()) + Math.floor(Math.random() * 1000), put = {};
+    if (!kinds || !kinds.length) put.gen = v; else kinds.forEach(function (k) { if (GEN_KEYS[k]) put[GEN_KEYS[k]] = v; });
+    CacheService.getScriptCache().putAll(put, 21600);
+  } catch (e) { /* bỏ qua */ }
+}
+// Ai đó sửa thẳng trong Google Sheet -> đổi đời nhóm tương ứng ngay để app thấy số mới (Google tự gọi hàm này mỗi lần sửa ô bằng tay)
+function onEdit(e) {
+  let n = ''; try { n = e && e.range ? e.range.getSheet().getName() : ''; } catch (err) { n = ''; }
+  bumpGen_(n === SHEET_NAME ? ['F'] : (n === SHEET_SALES || n === SHEET_FIN) ? ['S'] : n === SHEET_LAB ? ['L'] : null);
+}
 function cacheGet_(name, gen) {
   try {
     const c = CacheService.getScriptCache(), k = name + gen, n = Number(c.get(k + '#n'));
@@ -187,7 +257,7 @@ function cachePut_(name, gen, obj, ttl) {
 }
 // Khối số liệu tab trứng (ngày + cột E..N) đọc từ Sheet hoặc từ bộ nhớ đệm
 function listRaw_(ss, sheet, fresh) {
-  const gen = cacheGen_(), hit = fresh ? null : cacheGet_('listRaw', gen);
+  const gen = cacheGen_('F'), hit = fresh ? null : cacheGet_('listRaw', gen);
   if (hit) return hit;
   // MỘT lần đọc cột A..N (trước đây 3 lần: giá trị A, chữ hiển thị A, khối E..N) – mỗi lần đọc Google Sheet mất vài trăm ms tới vài giây
   const count = Math.max(0, sheet.getLastRow() - FIRST_ROW + 1);
@@ -452,7 +522,7 @@ function lastRowOf_(sheet, cols) {
 }
 
 function finList_(ss, who, fresh) {
-  const gen = cacheGen_(), hit = fresh ? null : cacheGet_('finList', gen);
+  const gen = cacheGen_('S'), hit = fresh ? null : cacheGet_('finList', gen);
   if (hit) { hit.role = who.role; hit.today = todayVn_(); hit.gen = gen; return out_(hit); }
   const res = finListBuild_(ss, who);
   if (res && res.ok) { res.gen = gen; cachePut_('finList', gen, res); }
@@ -545,7 +615,7 @@ function labSheet_(ss, create) {
   return sh;
 }
 function labList_(ss, who, fresh) {
-  const gen = cacheGen_(), hit = fresh ? null : cacheGet_('labList', gen);
+  const gen = cacheGen_('L'), hit = fresh ? null : cacheGet_('labList', gen);
   if (hit) { hit.role = who.role; hit.today = todayVn_(); hit.gen = gen; return out_(hit); }
   const sh = labSheet_(ss, false), tz = ss.getSpreadsheetTimeZone(), labs = [];
   const n = sh ? Math.max(0, sh.getLastRow() - 1) : 0;
@@ -841,7 +911,7 @@ function diag_(who) {
     if (fs) mark('Đọc tab Thu chi', function () { return fs.getRange(FIRST_ROW, 1, Math.max(1, fs.getLastRow() - FIRST_ROW + 1), 12).getValues().length + ' dòng'; });
   }
   mark('Script Properties', function () { const p = PropertiesService.getScriptProperties().getProperties(), k = Object.keys(p); return k.length + ' khoá, ' + Math.round(k.reduce(function (a, x) { return a + x.length + String(p[x]).length; }, 0) / 1024) + ' KB / 500 KB'; });
-  mark('Bộ nhớ đệm', function () { const c = CacheService.getScriptCache(); return 'gen ' + c.get('gen') + (c.get('listBusy') ? ' · đang dựng sổ Trang trại' : '') + (cacheGet_('listLastadmin', '') ? ' · có bản Trang trại gần nhất' : ' · CHƯA có bản Trang trại nào'); });
+  mark('Bộ nhớ đệm', function () { const c = CacheService.getScriptCache(), g = genRead_(); return 'đời: chung ' + g.gen + ' · Trang trại ' + g.genF + ' · Thu chi ' + g.genS + ' · Xét nghiệm ' + g.genL + (c.get('listBusy') ? ' · đang dựng sổ Trang trại' : '') + (cacheGet_('listLastadmin', '') ? ' · có bản Trang trại gần nhất' : ' · CHƯA có bản Trang trại nào'); });
   mark('Số lần nhập sai mật khẩu (15 phút)', function () { return String(CacheService.getScriptCache().get('fail:*') || 0); });
   return out_({ ok: true, srv: SERVER_VERSION, total: Date.now() - T0_, steps: t });
 }
@@ -979,15 +1049,23 @@ function opPut_(id, rec) {
   } catch (e) { /* ghi nhật ký lỗi: vẫn còn bộ đệm 6 giờ */ }
 }
 // Tài khoản còn mật khẩu tạm ("admin" lần đầu, hoặc mật khẩu tạm của datLaiMatKhau): chỉ được đăng nhập và đổi mật khẩu
-const DEF_ALLOWED = { login: 1, ping: 1, passChange: 1, subs: 1 };
+const DEF_ALLOWED = { login: 1, ping: 1, passChange: 1, subs: 1, logout: 1, logoutOthers: 1 };
 
 let T0_ = 0;
 function handle_(token, body) {
   T0_ = Date.now();
   if (failCount_(body) >= FAIL_MAX) return out_({ ok: false, error: 'Máy này nhập sai mật khẩu quá nhiều lần. Hãy thử lại sau 15 phút.' });
   if (failGlobal_() >= FAIL_G_LOCK && !knownDid_(body)) return out_({ ok: false, error: 'Hệ thống đang tạm chặn đăng nhập từ máy mới 15 phút vì có nhiều lần nhập sai mật khẩu. Máy đã từng đăng nhập vẫn vào được bình thường.' });
-  const who = roleOf_(token);
+  const who = roleOf_(token), isSess = String(token || '').indexOf(SESS_PREFIX) === 0;
+  if (!who && isSess) return out_({ ok: false, auth: 1, error: 'Sai mã bảo mật: phiên đăng nhập đã hết hạn hoặc đã bị đăng xuất. Hãy đăng nhập lại.' });   // không tính là nhập sai mật khẩu
   if (who && body && body.action === 'login') { try { CacheService.getScriptCache().remove(failKey_(body)); } catch (e) { /* bỏ qua */ } okDidAdd_(body); }
+  if (who && (body.action === 'logout' || body.action === 'logoutOthers')) {
+    const lk = LockService.getScriptLock(); try { lk.waitLock(10000); } catch (e) { return out_({ ok: false, error: 'Hệ thống đang bận, hãy thử lại.' }); }
+    try {
+      if (body.action === 'logout') { if (who.sess) { PropertiesService.getScriptProperties().deleteProperty(who.sess); try { CacheService.getScriptCache().remove(who.sess); } catch (e) { /* bỏ qua */ } } return out_({ ok: true }); }
+      return out_({ ok: true, n: sessPurge_(who.id, who.sess || '') });
+    } finally { lk.releaseLock(); }
+  }
   if (!who) { failAdd_(body); if (body && body.action === 'login') logAccess_(null, 'Đăng nhập sai mã', body, 300); return out_({ ok: false, error: 'Sai mã bảo mật' }); }
 
   const action = body.action || 'sync';
@@ -1034,7 +1112,8 @@ function handle_(token, body) {
     if (action === 'subs') {
       // Chỉ trả "số phiên bản" của hàng chờ duyệt để máy khách biết có thay đổi hay chưa
       // kèm "đời" dữ liệu (gen): máy khách thấy gen đổi mới tải lại Trang trại / Xuất hàng / Thu chi → không phải tải lại liên tục
-      return out_({ ok: true, ver: PropertiesService.getScriptProperties().getProperty('subsVer') || '0', role: who.role, gen: cacheGen_() });
+      const gm = genRead_(), gF = gm.gen + '.' + gm.genF;
+      return out_({ ok: true, ver: PropertiesService.getScriptProperties().getProperty('subsVer') || '0', role: who.role, gen: cacheGen_(), gl: gF, gs: gF + '.' + gm.genS, gb: gm.gen + '.' + gm.genL });
     }
     if (action === 'sync' && who.role === 'entry') {
       // Người nhập liệu: chỉ đưa vào hàng chờ duyệt. Dòng trong Sheet và số gà chết được kiểm tra lại khi quản trị viên duyệt.
@@ -1062,8 +1141,12 @@ function handle_(token, body) {
 
     // 'list' của quản trị / chỉ xem: dùng nguyên kết quả đã tính (theo đời dữ liệu) → không phải mở Google Sheet
     if (action === 'list' && who.role !== 'entry' && body.fresh !== true) {
-      const g0 = cacheGen_(), hit = cacheGet_('listOut' + who.role, g0);
+      const g0 = cacheGen_('F'), hit = cacheGet_('listOut' + who.role, g0);
       if (hit) { hit.name = who.name; hit.today = todayVn_(); hit.serverTime = new Date().toISOString(); hit.srv = SERVER_VERSION; hit.gen = g0; hit.ms = Date.now() - T0_; return out_(hit); }
+    }
+    if (action === 'login' && !who.sess) {   // đăng nhập bằng mật khẩu → cấp mã phiên (app lưu mã phiên, không lưu mật khẩu)
+      const u = usersLoad_().find(function (x) { return x.id === who.id; });
+      return out_({ ok: true, sheet: SHEET_NAME, role: who.role, mgr: !!who.mgr, name: who.name, def: !!who.def, today: todayVn_(), srv: SERVER_VERSION, sess: u ? sessNew_(u, body) : '' });
     }
     if (action === 'ping' || action === 'login') return out_({ ok: true, sheet: SHEET_NAME, role: who.role, mgr: !!who.mgr, name: who.name, def: !!who.def, today: todayVn_(), srv: SERVER_VERSION });   // không mở Google Sheet → đăng nhập nhanh
     if (action === 'diag') return diag_(who);
@@ -1078,7 +1161,7 @@ function handle_(token, body) {
         } else { c.put('listBusy', '1', 90); listBusy = true; }
       } catch (e) { /* không có bộ nhớ đệm: cứ đọc Sheet */ }
     }
-    const listGen = action === 'list' ? cacheGen_() : '';
+    const listGen = action === 'list' ? cacheGen_('F') : '';
     if (action === 'list') accFlush_();
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sheet = ss.getSheetByName(SHEET_NAME);
@@ -1216,7 +1299,12 @@ function handle_(token, body) {
   } catch (err) {
     return out_({ ok: false, error: String(err && err.message || err) });
   } finally {
-    if (writes) { if (opId) opPut_(opId, { u: opU, a: action, h: opH, out: lastOut_ }); bumpGen_(); lock.releaseLock(); }
+    if (writes) {
+      if (opId) opPut_(opId, { u: opU, a: action, h: opH, out: lastOut_ });
+      // chỉ đổi đời nhóm dữ liệu vừa ghi (ghi sổ Trang trại cũng làm đổi Xuất hàng vì số trứng lấy từ đó – đã ghép trong cacheGen_('S'))
+      bumpGen_(action === 'labAdd' || action === 'labDel' ? ['L'] : finAct ? ['S'] : ['F']);
+      lock.releaseLock();
+    }
   }
 }
 
