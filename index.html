@@ -1066,7 +1066,7 @@
       </div>
     </section>
     <button type="button" class="button button-primary" id="pwaInstall" hidden style="margin:10px 0 0;width:100%">📲 Cài app vào màn hình chờ</button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 15/12/2026-f<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 15/12/2026-g<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -1242,7 +1242,7 @@
 
     <section class="tc-view data-only no-entry admin-only" id="tcView" aria-label="Tài chính">
       <div class="tc-head">
-        <div><h2 class="tc-title">Báo cáo tài chính</h2><p class="tc-sub" id="tcSub"></p></div>
+        <div><h2 class="tc-title">Báo cáo tài chính</h2></div>
       </div>
       <div class="period-bar tc-noprint" id="tcPeriodCard">
         <div class="range-btns" id="tcPMode" role="group" aria-label="Chọn kiểu thời gian"><button type="button" data-pm="all" class="on">Tất cả</button><button type="button" data-pm="month">Tháng</button><button type="button" data-pm="quarter">Quý</button><button type="button" data-pm="year">Năm</button><button type="button" data-pm="custom">Tự chọn</button></div>
@@ -3067,7 +3067,7 @@
         const cum = tcCalc(M, '0000-01-01', R.to, true), before = R.all ? null : tcCalc(M, '0000-01-01', addDaysIso(R.from, -1), false);
         const mf = moneyFull, pct = (v, base) => base ? `<span class="tc-pct">${(v / base * 100).toFixed(Math.abs(v / base) < 0.1 ? 1 : 0).replace('.', ',')}%</span>` : '';
         const sign = v => v >= 0 ? 'tc-pos' : 'tc-neg';
-        $('tcPLabel').textContent = R.label; $('tcSub').textContent = `Trại Quảng Ninh 1 · ${R.label} · lập ngày ${dmy(M.today)}`;
+        $('tcPLabel').textContent = R.label;   // dòng phụ dưới tiêu đề đã bỏ theo yêu cầu (kỳ đã ghi ở thanh chọn kỳ; báo cáo xuất ra có tên trại + ngày lập)
         // KPI
         const tbox = (color, bg, label, value, sub, tx) => `<div class="card kpi"${tx ? ` data-tx="${tx}"` : ''} style="--kc:${color};--kb:${bg}"><div class="k-label">${label}</div><div class="k-value">${value}</div><div class="k-sub">${sub}</div></div>`;
         const gopIn = M.coInv.filter(x => (x.date && !x.future) ? x.date >= R.from && x.date <= R.to : R.all), gopNames = [...new Set(gopIn.map(x => String(x.text || '').trim()).filter(Boolean))];
