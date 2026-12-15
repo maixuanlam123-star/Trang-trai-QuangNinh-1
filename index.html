@@ -865,8 +865,9 @@
     .rpt-foot { font-size: 11px; border-top: 1px dashed #e3d5c4; padding-top: 6px; }
     @media (max-width: 400px) { .rpt-mon tr > :nth-child(5), .rpt-per tr > :nth-child(5) { display: none; } .rpt-page { padding: 12px 6px; margin: 6px 4px; } }
     .rpt-catm { display: none; } .rpt-catm2 { display: block; font-size: 10px; color: #8a7a6c; white-space: nowrap; } #rptView .rpt-bar .button { min-height: 0; height: 38px; padding: 0 16px; font-size: .9rem; border-radius: 12px; box-shadow: none; }
+    .rpt-sec td { background: #fdf6ee; font-weight: 700; color: #7c2d12; } .rpt-tc td:first-child { white-space: normal; }
     .rpt-kv { margin-top: 8px; } .rpt-lg { display: flex; gap: 16px; flex-wrap: wrap; font-size: 11.5px; color: #5b4a3c; margin: 2px 0 4px; } .rpt-lg i { display: inline-block; width: 16px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; } .rpt-lg i.dash { background: repeating-linear-gradient(90deg, #c9930a 0 4px, transparent 4px 8px); } .rpt-svg { display: block; width: 100%; height: auto; break-inside: avoid; }
-    @media (max-width: 640px) { .rpt-bar .rpt-t { display: none; } .rpt-bar { justify-content: flex-end; } .rpt-bar .button { padding: 8px 12px; } .rpt-page { padding: 14px 8px; margin: 8px 6px; font-size: 12px; } .rpt-t2 { font-size: 10.5px; } .rpt-t2 th, .rpt-t2 td { padding: 3px 4px; } .rpt-catm { display: block; color: #8a7a6c; font-size: 10px; margin-top: 2px; } #rptView .rpt-bar .button { height: 34px; padding: 0 12px; font-size: .84rem; } .rpt-det .cat, .rpt-mon tr > :nth-child(2) { display: none; } .rpt-day tr > :nth-child(1), .rpt-day tr > :nth-child(6), .rpt-day tr > :nth-child(7), .rpt-mon2 tr > :nth-child(2), .rpt-per tr > :nth-child(3), .rpt-egg tr > :nth-child(6) { display: none; } .rpt-egg td, .rpt-egg th { padding: 3px 3px; } .rpt-kv td { font-size: 10.5px; } .rpt-day td, .rpt-day th, .rpt-mon2 td, .rpt-mon2 th, .rpt-per td, .rpt-per th { padding: 3px 2px; font-size: 10px; } .rpt-mon td, .rpt-mon th { padding: 3px 2px; font-size: 10px; letter-spacing: -.2px; } .rpt-hd { font-size: 11px; } .rpt-page h1 { font-size: 17px; } }
+    @media (max-width: 640px) { .rpt-bar .rpt-t { display: none; } .rpt-bar { justify-content: flex-end; } .rpt-bar .button { padding: 8px 12px; } .rpt-page { padding: 14px 8px; margin: 8px 6px; font-size: 12px; } .rpt-t2 { font-size: 10.5px; } .rpt-t2 th, .rpt-t2 td { padding: 3px 4px; } .rpt-catm { display: block; color: #8a7a6c; font-size: 10px; margin-top: 2px; } .rpt-tc-wide .rpt-u { display: none; } .rpt-tc-wide td, .rpt-tc-wide th { padding: 3px 2px; font-size: 10px; } #rptView .rpt-bar .button { height: 34px; padding: 0 12px; font-size: .84rem; } .rpt-det .cat, .rpt-mon tr > :nth-child(2) { display: none; } .rpt-day tr > :nth-child(1), .rpt-day tr > :nth-child(6), .rpt-day tr > :nth-child(7), .rpt-mon2 tr > :nth-child(2), .rpt-per tr > :nth-child(3), .rpt-egg tr > :nth-child(6) { display: none; } .rpt-egg td, .rpt-egg th { padding: 3px 3px; } .rpt-kv td { font-size: 10.5px; } .rpt-day td, .rpt-day th, .rpt-mon2 td, .rpt-mon2 th, .rpt-per td, .rpt-per th { padding: 3px 2px; font-size: 10px; } .rpt-mon td, .rpt-mon th { padding: 3px 2px; font-size: 10px; letter-spacing: -.2px; } .rpt-hd { font-size: 11px; } .rpt-page h1 { font-size: 17px; } }
     @media print {
       body.printing-rpt { background: #fff !important; }
       body.printing-rpt > *:not(#rptView) { display: none !important; }
@@ -1065,7 +1066,7 @@
       </div>
     </section>
     <button type="button" class="button button-primary" id="pwaInstall" hidden style="margin:10px 0 0;width:100%">📲 Cài app vào màn hình chờ</button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 15/12/2026-e<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 15/12/2026-f<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -1242,14 +1243,13 @@
     <section class="tc-view data-only no-entry admin-only" id="tcView" aria-label="Tài chính">
       <div class="tc-head">
         <div><h2 class="tc-title">Báo cáo tài chính</h2><p class="tc-sub" id="tcSub"></p></div>
-        <button type="button" class="button button-secondary tc-noprint" id="tcPrint">In / Lưu PDF</button>
       </div>
       <div class="period-bar tc-noprint" id="tcPeriodCard">
-        <div class="range-btns" id="tcPMode" role="group" aria-label="Chọn kiểu thời gian"><button type="button" data-pm="all" class="on">Toàn bộ</button><button type="button" data-pm="month">Tháng</button><button type="button" data-pm="quarter">Quý</button><button type="button" data-pm="year">Năm</button><button type="button" data-pm="custom">Tự chọn</button></div>
+        <div class="range-btns" id="tcPMode" role="group" aria-label="Chọn kiểu thời gian"><button type="button" data-pm="all" class="on">Tất cả</button><button type="button" data-pm="month">Tháng</button><button type="button" data-pm="quarter">Quý</button><button type="button" data-pm="year">Năm</button><button type="button" data-pm="custom">Tự chọn</button></div>
         <label class="pb-field" id="tcPSelWrap" hidden><span class="sr-only" id="tcPSelLabel">Chọn tháng</span><select id="tcPSel" aria-label="Chọn kỳ"></select></label>
         <label class="pb-field" id="tcPFromWrap" hidden><span>Từ</span><input type="date" id="tcPFrom"></label>
         <label class="pb-field" id="tcPToWrap" hidden><span>đến</span><input type="date" id="tcPTo"></label>
-        <span class="pb-label" id="tcPLabel"></span>
+        <div class="pb-end"><span class="pb-label" id="tcPLabel"></span><button type="button" class="rpt-btn" id="tcOpen" title="Xem, in / lưu PDF hoặc tải Excel"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M12 11v6M9.5 14.5 12 17l2.5-2.5"/></svg><span>Xuất báo cáo</span></button></div>
       </div>
       <p class="alt-note" id="tcMsg" hidden></p>
       <div class="report-kpis tc-kpis" id="tcKpis"></div>
@@ -1640,6 +1640,7 @@
       const numberFormat = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 });
       const dateFormat = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Asia/Ho_Chi_Minh' });
       const shortDateFormat = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' });
+      const rateBelow = (rate, min, dp) => Math.round(rate * Math.pow(10, dp)) / Math.pow(10, dp) < min;   // so tỷ lệ theo đúng số chữ số thập phân đang hiện
       const DEFAULT_ALERTS = { deathDay: 0.05, death7: 0.15, rateMin: 90, rateDrop: 3, brokenDay: 0.5, brokenHigh: 1, broken7: 0.4 };
       let state = { version: DATA_VERSION, initialFlock: 0, records: [], alerts: { ...DEFAULT_ALERTS } };
       let lastAlertSignature = null;
@@ -1740,7 +1741,8 @@
         const rated = rows.filter(row => row.rate !== null);
         const peaked = rated.some(row => row.rate >= cfg.rateMin);
         if (last.rate !== null) {
-          if (peaked && last.rate < cfg.rateMin) items.push({ key: 'rate-min', level: last.rate < cfg.rateMin - 3 ? 'danger' : 'warn', title: 'Tỷ lệ đẻ dưới mức tối thiểu', text: `Tỷ lệ đẻ ${pct(last.rate)}, thấp hơn mức tối thiểu ${pct(cfg.rateMin)}.` });
+          // so bằng số ĐÃ LÀM TRÒN như số hiện ra (89,996% hiện 90,00% thì không báo "thấp hơn 90,00%")
+          if (peaked && rateBelow(last.rate, cfg.rateMin, 2)) items.push({ key: 'rate-min', level: last.rate < cfg.rateMin - 3 ? 'danger' : 'warn', title: 'Tỷ lệ đẻ dưới mức tối thiểu', text: `Tỷ lệ đẻ ${pct(last.rate)}, thấp hơn mức tối thiểu ${pct(cfg.rateMin)}.` });
           // 4) Tụt so với trung bình 7 ngày trước đó
           const previous = rows.slice(-8, -1).filter(row => row.rate !== null);
           if (previous.length >= 3) {
@@ -2014,7 +2016,7 @@
             <td class="number h-s" data-l="Huỷ">${numberFormat.format(row.huyEggs)}</td>
             <td class="number h-s${row.deaths ? ' h-bad' : ''}" data-l="Gà chết">${numberFormat.format(row.deaths)}</td>
             <td class="number h-s" data-l="Gà còn">${numberFormat.format(row.remaining)}</td>
-            <td class="number h-rate${row.rate !== null && row.rate < normalizeAlerts(state.alerts).rateMin ? ' h-low' : ''}">${row.rate === null ? '—' : `${row.rate.toFixed(1).replace('.', ',')}%`}</td>
+            <td class="number h-rate${row.rate !== null && rateBelow(row.rate, normalizeAlerts(state.alerts).rateMin, 1) ? ' h-low' : ''}">${row.rate === null ? '—' : `${row.rate.toFixed(1).replace('.', ',')}%`}</td>
             <td class="note${row.notes ? '' : ' h-nonote'}" title="${escapeHtml(row.notes)}">${escapeHtml(row.notes) || '—'}</td>
             <td class="admin-only h-act"><div class="table-action"><button class="small-button" type="button" data-edit="${row.date}">Sửa</button><button class="small-button delete" type="button" data-delete="${row.date}">Xóa</button></div></td>
           </tr>`).join('');
@@ -2866,22 +2868,74 @@
         s2.push(['', B(`Cộng ${D.L.length} ngày`), BN(D.qW), '', BN(D.qR), '', BN(D.qB), BN(D.V)]);
         return xlsxBlob([{ name: 'Tổng hợp', rows: s1, widths: [30, 18, 16, 16, 18, 18, 18] }, { name: 'Theo ngày', rows: s2, widths: [6, 12, 14, 12, 12, 12, 10, 18, 20] }]);
       }
-      function rptFileName(D) { const f = D.label.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, ''); return `Bao-cao-${D.kind === 'sales' ? 'xuat-hang' : 'thu-chi'}-${f || 'ky'}`; }
+      // ---------- XUẤT BÁO CÁO TÀI CHÍNH: lấy đúng các bảng đang hiện ở trang Tài chính (cùng kỳ) → trang A4 + Excel ----------
+      function tcRptBuild() {
+        const v = $('tcView'), txt = e => (e ? e.textContent : '').replace(/\s+/g, ' ').trim();
+        const cellTxt = c => { const k = c.cloneNode(true), pct = k.querySelector('.tc-pct'); let p = ''; if (pct) { p = txt(pct); pct.remove(); } const t = txt(k); return p ? `${t} (${p})` : t; };
+        const secs = [];
+        const kp = [...v.querySelectorAll('#tcKpis .kpi')].map(k => ({ cells: [txt(k.querySelector('.k-label')), txt(k.querySelector('.k-value')), txt(k.querySelector('.k-sub'))], kind: '' }));
+        if (kp.length) secs.push({ title: 'Tổng quan', head: [], tables: [kp] , w: [1, 1, 2] });
+        v.querySelectorAll('article.card').forEach(a => {
+          if (a.closest('.tc-noprint') || a.classList.contains('tc-noprint') || a.offsetParent === null && getComputedStyle(a).display === 'none') return;
+          const title = txt(a.querySelector('.card-head h2, h2')); const tables = [];
+          a.querySelectorAll('table').forEach(t => {
+            const head = t.tHead ? [...t.tHead.rows].map(r => [...r.cells].map(cellTxt)) : [];
+            const rows = [...(t.tBodies.length ? [...t.tBodies].flatMap(b => [...b.rows]) : [...t.rows])].filter(r => r.offsetParent !== null || getComputedStyle(r).display !== 'none').map(r => ({ cells: [...r.cells].map(cellTxt), span: r.cells.length === 1 ? +r.cells[0].colSpan || 1 : 1, kind: r.classList.contains('tc-sec') ? 'sec' : r.classList.contains('tc-sum') || r.classList.contains('tc-big') || r.classList.contains('tc-total') ? 'sum' : '' }));
+            const foot = t.tFoot ? [...t.tFoot.rows].map(r => ({ cells: [...r.cells].map(cellTxt), kind: 'sum' })) : [];
+            tables.push({ head: head[0] || [], rows: rows.concat(foot) });
+          });
+          const idx = [...a.querySelectorAll('.tc-idx > div')].map(d => ({ cells: [txt(d.querySelector('span')), txt(d.querySelector('b')), txt(d.querySelector('small'))], kind: '' }));
+          if (idx.length) tables.push({ head: [], rows: idx });
+          if (title && tables.length) secs.push({ title, tables });
+        });
+        const notes = [...v.querySelectorAll('.tc-note')].filter(p => !p.closest('.tc-noprint')).map(txt).filter(Boolean).map(n => n.replace(/xem và sửa ở thẻ "Cài đặt khấu hao"/g, 'cài đặt ở trang Tài chính trong app'));
+        return { kind: 'tcfin', label: txt($('tcPLabel')) || 'Toàn bộ sổ', today: serverToday(), secs, notes };
+      }
+      function tcRptHtml(D) {
+        const e = escapeHtml, isNum = t => /^[−-]?[\d.]+( đ| quả| con| ngày| tháng|%)?( \([\d,.]+%\))?$/.test(t) || /^[−-]?\d[\d.,]*%$/.test(t);
+        const cell = c => /^[−-]?[\d.]+ đ$/.test(c) ? e(c.slice(0, -2)) + '<span class="rpt-u"> đ</span>' : e(c);   // bảng rộng trên điện thoại: bỏ chữ "đ" cho vừa
+        const tbl = (t, s) => `<table class="rpt-t2 rpt-tc${Math.max(t.head.length, ...t.rows.map(r => r.cells.length)) >= 5 ? ' rpt-tc-wide' : ''}">${t.head.length ? `<thead><tr>${t.head.map((h, i) => `<th${i ? ' class="n"' : ''}>${e(h)}</th>`).join('')}</tr></thead>` : ''}<tbody>${t.rows.map(r => r.kind === 'sec' && r.cells.length === 1 ? `<tr class="rpt-sec"><td colspan="${Math.max(r.span, t.head.length || 2, ...t.rows.map(x => x.cells.length))}">${e(r.cells[0])}</td></tr>` : `<tr${r.kind === 'sum' ? ' class="rpt-tot"' : ''}>${r.cells.map((c, i) => `<td class="${i && isNum(c) ? 'n' : ''}${s && s.w && i === 2 ? ' rpt-mu' : ''}">${cell(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+        return `<div class="rpt-page">
+          <div class="rpt-hd"><div><b>${RPT_FARM}</b><br><span class="rpt-mu">Quản lý trại gà</span></div><div class="rpt-mu" style="text-align:right">Ngày lập: ${dmy(D.today)}</div></div>
+          <h1>BÁO CÁO TÀI CHÍNH</h1><p class="rpt-sub">${e(D.label)}</p>
+          ${D.secs.map(s => `<h3>${e(s.title)}</h3>${s.tables.map(t => tbl(t.rows ? t : { head: [], rows: t }, s)).join('')}`).join('')}
+          <div class="rpt-sign"><div><b>Người lập biểu</b><br><i>(Ký, ghi rõ họ tên)</i></div><div><b>Chủ trại</b><br><i>(Ký, ghi rõ họ tên)</i></div></div>
+          ${D.notes.length ? `<div class="rpt-foot rpt-mu">${D.notes.map(n => `<p style="margin:0 0 4px">${e(n)}</p>`).join('')}</div>` : ''}
+          <p class="rpt-foot rpt-mu">Số liệu tính từ Sổ xuất hàng, Sổ thu chi và sổ Trang trại (Google Sheet), cùng cách tính với trang Tài chính trong app.</p>
+        </div>`;
+      }
+      function tcRptXlsx(D) {
+        const B = rptB, BN = rptBN, H = rptH, HR = rptHR;
+        const val = t => { const m = /^([−-]?)([\d.]+) đ$/.exec(t); if (m) return Number(m[2].replace(/\./g, '')) * (m[1] ? -1 : 1); const q = /^([−-]?)([\d.]+)( quả| con)?$/.exec(t); if (q && /\d/.test(q[2])) return Number(q[2].replace(/\./g, '')) * (q[1] ? -1 : 1); return t; };
+        const rows = [[{ v: RPT_FARM, s: 1 }], [{ v: 'BÁO CÁO TÀI CHÍNH', s: 4 }], [D.label], [`Ngày lập ${dmy(D.today)}`], []];
+        D.secs.forEach(s => {
+          rows.push([B(s.title)]);
+          s.tables.forEach(t0 => { const t = t0.rows ? t0 : { head: [], rows: t0 };
+            if (t.head.length) rows.push(t.head.map((h, i) => i ? HR(h) : H(h)));
+            t.rows.forEach(r => rows.push(r.kind === 'sec' ? [B(r.cells[0])] : r.cells.map((c, i) => { const x = i ? val(c) : c; return r.kind === 'sum' ? (typeof x === 'number' ? BN(x) : B(x)) : x; })));
+            rows.push([]); });
+        });
+        D.notes.forEach(n => rows.push([n]));
+        return xlsxBlob([{ name: 'Báo cáo tài chính', rows, widths: [44, 22, 22, 22, 22, 22] }]);
+      }
+      function rptFileName(D) { const f = D.label.normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, ''); return `Bao-cao-${D.kind === 'sales' ? 'xuat-hang' : D.kind === 'tcfin' ? 'tai-chinh' : 'thu-chi'}-${f || 'ky'}`; }
       function rptOpen(kind) {
         if (!fin.loaded) { showToast('Số liệu đang tải, thử lại sau giây lát.'); return; }
         if (kind === 'sales') { rptData = srBuild(); $('rptOut').innerHTML = srHtml(rptData); $('rptTitle').textContent = 'Báo cáo xuất hàng'; }
+        else if (kind === 'tcfin') { renderTc(); rptData = tcRptBuild(); $('rptOut').innerHTML = tcRptHtml(rptData); $('rptTitle').textContent = 'Báo cáo tài chính'; }
         else { rptData = rptBuild(); rptData.kind = 'tc'; $('rptOut').innerHTML = rptHtml(rptData); $('rptTitle').textContent = 'Báo cáo thu chi'; }
         $('rptView').hidden = false; $('rptView').scrollTop = 0; document.documentElement.style.overflow = 'hidden';
       }
       function rptClose() { $('rptView').hidden = true; document.documentElement.style.overflow = ''; }
       $('rptOpen').addEventListener('click', () => rptOpen('tc'));
       $('srOpen').addEventListener('click', () => rptOpen('sales'));
+      $('tcOpen').addEventListener('click', () => rptOpen('tcfin'));
       $('rptClose').addEventListener('click', rptClose);
       document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && !$('rptView').hidden) rptClose(); });
       $('rptPrint').addEventListener('click', () => { const t = document.title; document.title = rptFileName(rptData); document.body.classList.add('printing-rpt'); setTimeout(() => { window.print(); setTimeout(() => { document.title = t; }, 500); }, 50); });
       window.addEventListener('afterprint', () => document.body.classList.remove('printing-rpt'));
       $('rptXlsx').addEventListener('click', () => {
-        try { const b = rptData.kind === 'sales' ? srXlsx(rptData) : rptXlsx(rptData), url = URL.createObjectURL(b), a = document.createElement('a'); a.href = url; a.download = rptFileName(rptData) + '.xlsx'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000); showToast('Đã tải file Excel.'); }
+        try { const b = rptData.kind === 'sales' ? srXlsx(rptData) : rptData.kind === 'tcfin' ? tcRptXlsx(rptData) : rptXlsx(rptData), url = URL.createObjectURL(b), a = document.createElement('a'); a.href = url; a.download = rptFileName(rptData) + '.xlsx'; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000); showToast('Đã tải file Excel.'); }
         catch (err) { showToast('Không tạo được file Excel: ' + (err && err.message || err)); }
       });
       function finFiltered() {
@@ -3436,7 +3490,7 @@
       $('tcPMode').addEventListener('click', e => { const b = e.target.closest('button[data-pm]'); if (!b) return; tcP.mode = b.dataset.pm; tcP.key = ''; if (tcP.mode === 'custom' && !tcP.from && !tcP.to) { tcP.to = serverToday(); tcP.from = addDaysIso(tcP.to, -29); $('tcPFrom').value = tcP.from; $('tcPTo').value = tcP.to; } $('tcPMode').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); renderTc(); });
       $('tcPSel').addEventListener('change', () => { tcP.key = $('tcPSel').value; renderTc(); });
       ['tcPFrom', 'tcPTo'].forEach(id => $(id).addEventListener('change', () => { tcP.from = $('tcPFrom').value; tcP.to = $('tcPTo').value; renderTc(); }));
-      $('tcPrint').addEventListener('click', () => { document.body.classList.add('printing-tc'); setTimeout(() => { window.print(); }, 50); });
+      // (nút "In / Lưu PDF" cũ của trang Tài chính đã thay bằng "Xuất báo cáo" – dùng chung cửa sổ báo cáo với Thu chi / Xuất hàng)
       window.addEventListener('afterprint', () => document.body.classList.remove('printing-tc'));
       function renderAlt() { if (curView === 'sales') renderSales(); else if (curView === 'fin') renderFin(); else if (curView === 'lab') renderLab(); else if (curView === 'tc') renderTc(); }
       function altMsg(el, text, bad) { el.hidden = !text; el.textContent = text || ''; el.classList.toggle('warn', !!bad); }
