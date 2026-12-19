@@ -1258,7 +1258,7 @@
     .rpt-t2 th, .rpt-t2 td { border: 1px solid #e3d5c4; padding: 4px 6px; vertical-align: top; }
     #rptView .rpt-t2 th { font-size: 1em; line-height: 1.3; }   /* z26: tiêu đề cột cùng cỡ chữ với bảng (trước bị cỡ chữ của app làm to lệch) */
     .rpt-t2 thead th { background: #fbf1e4; text-align: left; font-weight: 600; }
-    #tcMonths .tc-gop { background: rgba(31,157,85,.06); font-weight: 600; } #tcMonths tfoot td { font-weight: 700; border-top: 2px solid var(--line); }
+    #tcMonths th .tc-key { display: block; font-size: .82rem; font-weight: 700; color: var(--green-800); opacity: .85; white-space: nowrap; margin-top: 2px; } #tcMonths .tc-gop { background: rgba(31,157,85,.06); font-weight: 600; } #tcMonths tfoot td { font-weight: 700; border-top: 2px solid var(--line); }
     .rpt-t2 tr.rpt-subr td { font-size: .92em; color: #6b5a48; border-top-style: dotted; padding-top: 2px; padding-bottom: 2px; }
     .rpt-t2 tfoot td, .rpt-t2 tr.rpt-tot td { background: #fbf1e4; font-weight: 700; }
     .rpt-t2 .n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -1279,6 +1279,7 @@
     .rpt-catm { display: none; } .rpt-catm2 { display: block; font-size: 10px; color: #8a7a6c; white-space: nowrap; } #rptView .rpt-bar .button { min-height: 0; height: 38px; padding: 0 16px; font-size: .9rem; border-radius: 12px; box-shadow: none; }
     .rpt-sec td { background: #fdf6ee; font-weight: 700; color: #7c2d12; } .rpt-tc td:first-child { white-space: normal; }
     .rpt-kv { margin-top: 8px; } .rpt-lg { display: flex; gap: 16px; flex-wrap: wrap; font-size: 11.5px; color: #5b4a3c; margin: 2px 0 4px; } .rpt-lg i { display: inline-block; width: 16px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; } .rpt-lg i.dash { background: repeating-linear-gradient(90deg, #c9930a 0 4px, transparent 4px 8px); } .rpt-svg { display: block; width: 100%; height: auto; break-inside: avoid; }
+    .rpt-t2 th .rpt-sub2 { font-size: .92em; color: #1f6b45; font-weight: 700; margin-top: 2px; }
     .rpt-sub2 { display: block; font-size: .78em; color: #7a6858; font-weight: 600; white-space: nowrap; margin-top: 1px; }
     @media (max-width: 640px) { .rpt-bar .rpt-t { display: none; } .rpt-bar { justify-content: flex-end; } .rpt-bar .button { padding: 8px 12px; } .rpt-page { padding: 14px 8px; margin: 8px 6px; font-size: 12px; } .rpt-t2 { font-size: 10.5px; } .rpt-t2 th, .rpt-t2 td { padding: 3px 4px; } .rpt-catm { display: block; color: #8a7a6c; font-size: 10px; margin-top: 2px; } .rpt-tc-wide .rpt-u { display: none; } .rpt-tc-wide td, .rpt-tc-wide th { padding: 3px 2px; font-size: 10px; } #rptView .rpt-bar .button { height: 34px; padding: 0 12px; font-size: .84rem; } .rpt-det .cat, .rpt-mon tr > :nth-child(2) { display: none; } .rpt-day tr > :nth-child(1), .rpt-day tr > :nth-child(6), .rpt-day tr > :nth-child(7), .rpt-mon2 tr > :nth-child(2), .rpt-per tr > :nth-child(3), .rpt-egg tr > :nth-child(6) { display: none; } .rpt-egg td, .rpt-egg th { padding: 3px 3px; } .rpt-kv td { font-size: 10.5px; } .rpt-day td, .rpt-day th, .rpt-mon2 td, .rpt-mon2 th, .rpt-per td, .rpt-per th { padding: 3px 2px; font-size: 10px; } .rpt-mon td, .rpt-mon th { padding: 3px 2px; font-size: 10px; letter-spacing: -.2px; } .rpt-hd { font-size: 11px; } .rpt-page h1 { font-size: 17px; } }
     @media print {
@@ -1590,7 +1591,7 @@
       </div>
     </section>
     <button type="button" class="mrow mrow-solo" id="pwaInstall" hidden><svg class="mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M12 8v6M9.5 11.5 12 14l2.5-2.5"/></svg><span class="mr-l">Cài app vào màn hình chờ</span><span class="mr-ch" aria-hidden="true">›</span></button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 19/12/2026-e<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 19/12/2026-g<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -3633,7 +3634,7 @@
       function tcRptHtml(D) {
         const e = escapeHtml, isNum = t0 => { const t = String(t0).split('\n')[0]; return isNum0(t); }, isNum0 = t => /^[−-]?[\d.]+( đ| quả| con| ngày| tháng|%)?( \([\d,.]+%\))?$/.test(t) || /^[−-]?\d[\d.,]*%$/.test(t);
         const cell = c0 => { const [c, sub] = String(c0).split('\n'); return (/^[−-]?[\d.]+ đ$/.test(c) ? e(c.slice(0, -2)) + '<span class="rpt-u"> đ</span>' : e(c)) + (sub ? `<small class="rpt-sub2">${e(sub)}</small>` : ''); };   // bảng rộng trên điện thoại: bỏ chữ "đ" cho vừa
-        const tbl = (t, s) => `<table class="rpt-t2 rpt-tc${Math.max(t.head.length, ...t.rows.map(r => r.cells.length)) >= 5 ? ' rpt-tc-wide' : ''}">${t.head.length ? `<thead><tr>${t.head.map((h, i) => `<th${i ? ' class="n"' : ''}>${e(h)}</th>`).join('')}</tr></thead>` : ''}<tbody>${t.rows.map(r => r.kind === 'sec' && r.cells.length === 1 ? `<tr class="rpt-sec"><td colspan="${Math.max(r.span, t.head.length || 2, ...t.rows.map(x => x.cells.length))}">${e(r.cells[0])}</td></tr>` : `<tr${r.kind === 'sum' ? ' class="rpt-tot"' : ''}>${r.cells.map((c, i) => `<td class="${i && isNum(c) ? 'n' : ''}${s && s.w && i === 2 ? ' rpt-mu' : ''}">${cell(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+        const tbl = (t, s) => `<table class="rpt-t2 rpt-tc${Math.max(t.head.length, ...t.rows.map(r => r.cells.length)) >= 5 ? ' rpt-tc-wide' : ''}">${t.head.length ? `<thead><tr>${t.head.map((h, i) => `<th${i ? ' class="n"' : ''}>${cell(h)}</th>`).join('')}</tr></thead>` : ''}<tbody>${t.rows.map(r => r.kind === 'sec' && r.cells.length === 1 ? `<tr class="rpt-sec"><td colspan="${Math.max(r.span, t.head.length || 2, ...t.rows.map(x => x.cells.length))}">${e(r.cells[0])}</td></tr>` : `<tr${r.kind === 'sum' ? ' class="rpt-tot"' : ''}>${r.cells.map((c, i) => `<td class="${i && isNum(c) ? 'n' : ''}${s && s.w && i === 2 ? ' rpt-mu' : ''}">${cell(c)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
         return `<div class="rpt-page">
           <div class="rpt-hd"><div><b>${RPT_FARM}</b><br><span class="rpt-mu">Quản lý trại gà</span></div><div class="rpt-mu" style="text-align:right">Ngày lập: ${dmy(D.today)}</div></div>
           <h1>BÁO CÁO TÀI CHÍNH</h1><p class="rpt-sub">${e(D.label)}</p>
@@ -3650,7 +3651,7 @@
         D.secs.forEach(s => {
           rows.push([B(s.title)]);
           s.tables.forEach(t0 => { const t = t0.rows ? t0 : { head: [], rows: t0 };
-            if (t.head.length) rows.push(t.head.map((h, i) => i ? HR(h) : H(h)));
+            if (t.head.length) rows.push(t.head.map((h0, i) => { const h = String(h0).replace(/\n/g, ' '); return i ? HR(h) : H(h); }));
             t.rows.forEach(r => rows.push(r.kind === 'sec' ? [B(r.cells[0])] : r.cells.map((c0, i) => { const c = i ? String(c0).split('\n')[0] : String(c0).replace(/\n/g, ' – '), x = i ? val(c) : c; return r.kind === 'sum' ? (typeof x === 'number' ? BN(x) : B(x)) : x; })));
             rows.push([]); });
         });
@@ -3908,11 +3909,12 @@
         const mrows = months12.filter(m => m >= M.start.slice(0, 7)).map(m => { const a = m + '-01', e = addDaysIso(addDaysIso(a, 32).slice(0, 7) + '-01', -1); const x = tcCalc(M, a < M.start ? M.start : a, e > M.today ? M.today : e, false); return { m, ...x }; });
         const mSel = mrows.filter(r => r.m >= R.from.slice(0, 7) && r.m <= R.to.slice(0, 7));
         $('tcChart').innerHTML = mrows.length ? barsSvg(mrows.map(r => ({ label: r.m.slice(5) + '/' + r.m.slice(2, 4), values: [Math.max(0, r.rev), Math.max(0, r.opex + r.dep)] })), { colors: ['#1f9d55', '#d04a25'], aria: 'Doanh thu và chi phí theo tháng' }) : '<p class="alt-note">Chưa có số liệu.</p>';
-        $('tcMonths').innerHTML = `<thead><tr><th>Tháng</th><th class="number">Doanh thu</th><th class="number hide-s">Chi vận hành</th><th class="number tc-gop">Doanh thu − Vận hành</th><th class="number hide-s">Khấu hao</th><th class="number">Lợi nhuận ròng</th></tr></thead><tbody>` +
+        const oth = r => r.net - (r.rev - r.opex - r.dep), hasD = mrows.some(r => Math.abs(oth(r)) > 0.5) || Math.abs(oth(C)) > 0.5, L = (t, k) => `${t} <span class="tc-mo tc-key">(${k})</span>`, tdD = v => hasD ? `<td class="number hide-s">${mf(v)}</td>` : '';
+        $('tcMonths').innerHTML = `<thead><tr><th>Tháng</th><th class="number">${L('Doanh thu', 'A')}</th><th class="number hide-s">${L('Chi vận hành', 'B')}</th><th class="number tc-gop">${L('Doanh thu − Vận hành', 'A − B')}</th><th class="number hide-s">${L('Khấu hao', 'C')}</th>${hasD ? `<th class="number hide-s">${L('Thu nhập khác', 'D')}</th>` : ''}<th class="number">${L('Lợi nhuận ròng', hasD ? 'A − B − C + D' : 'A − B − C')}</th></tr></thead><tbody>` +
           (() => { const inR = mrows.filter(r => r.m >= R.from.slice(0, 7) && r.m <= R.to.slice(0, 7)); if (!inR.length && !R.all) return ''; const sr = k => sumBy(inR, r => r[k]); const rest = { rev: C.rev - sr('rev'), opex: C.opex - sr('opex'), dep: C.dep - sr('dep'), net: C.net - sr('net') };
-            return Math.abs(rest.rev) + Math.abs(rest.opex) + Math.abs(rest.dep) > 1000 ? `<tr class="tc-rest" data-tx="monRest"><td>Khác*</td><td class="number">${mf(rest.rev)}</td><td class="number hide-s">${mf(rest.opex)}</td><td class="number tc-gop ${sign(rest.rev - rest.opex)}">${mf(rest.rev - rest.opex)}</td><td class="number hide-s">${mf(rest.dep)}</td><td class="number ${sign(rest.net)}">${mf(rest.net)}</td></tr>` : ''; })() +
-          mrows.slice().reverse().map(r => `<tr data-tx="mon:${r.m}"><td>${r.m.slice(5)}/${r.m.slice(0, 4)}</td><td class="number">${mf(r.rev)}</td><td class="number hide-s">${mf(r.opex)}</td><td class="number tc-gop ${sign(r.rev - r.opex)}">${mf(r.rev - r.opex)}</td><td class="number hide-s">${mf(r.dep)}</td><td class="number ${sign(r.net)}">${mf(r.net)}</td></tr>`).join('') + '</tbody>' +
-          (R.all && mrows.length ? `<tfoot><tr class="tc-sum"><td>Cộng</td><td class="number">${mf(C.rev)}</td><td class="number hide-s">${mf(C.opex)}</td><td class="number tc-gop ${sign(C.rev - C.opex)}">${mf(C.rev - C.opex)}</td><td class="number hide-s">${mf(C.dep)}</td><td class="number ${sign(C.net)}">${mf(C.net)}</td></tr></tfoot>` : '');
+            return Math.abs(rest.rev) + Math.abs(rest.opex) + Math.abs(rest.dep) > 1000 ? `<tr class="tc-rest" data-tx="monRest"><td>Khác*</td><td class="number">${mf(rest.rev)}</td><td class="number hide-s">${mf(rest.opex)}</td><td class="number tc-gop ${sign(rest.rev - rest.opex)}">${mf(rest.rev - rest.opex)}</td><td class="number hide-s">${mf(rest.dep)}</td>${tdD(oth(rest))}<td class="number ${sign(rest.net)}">${mf(rest.net)}</td></tr>` : ''; })() +
+          mrows.slice().reverse().map(r => `<tr data-tx="mon:${r.m}"><td>${r.m.slice(5)}/${r.m.slice(0, 4)}</td><td class="number">${mf(r.rev)}</td><td class="number hide-s">${mf(r.opex)}</td><td class="number tc-gop ${sign(r.rev - r.opex)}">${mf(r.rev - r.opex)}</td><td class="number hide-s">${mf(r.dep)}</td>${tdD(oth(r))}<td class="number ${sign(r.net)}">${mf(r.net)}</td></tr>`).join('') + '</tbody>' +
+          (R.all && mrows.length ? `<tfoot><tr class="tc-sum"><td>Cộng</td><td class="number">${mf(C.rev)}</td><td class="number hide-s">${mf(C.opex)}</td><td class="number tc-gop ${sign(C.rev - C.opex)}">${mf(C.rev - C.opex)}</td><td class="number hide-s">${mf(C.dep)}</td>${tdD(oth(C))}<td class="number ${sign(C.net)}">${mf(C.net)}</td></tr></tfoot>` : '');
         tcCtx = { mrows, M, R, C, cum, before, open, inSum, outSum, cashEnd, arRaw, ar, pers, groups, birds, months, days, last3, capital, earned, rest, pay, fromEff };
         altMsg($('tcMsg'), '', false);
         renderTcChecks(); if (!tcCfgDraft) renderTcCfg();
