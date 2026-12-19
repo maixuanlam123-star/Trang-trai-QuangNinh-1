@@ -1,7 +1,7 @@
 // Quản lý trại gà – service worker
 // Mở app tức thì: trả bản đã lưu trong máy ngay, đồng thời tải bản mới ở nền;
 // nếu index.html có thay đổi thì báo app hiện nút "Tải lại".
-var CACHE = 'trai-ga-v2';
+var CACHE = 'trai-ga-v3';
 // Chỉ đụng tới bộ nhớ đệm CỦA APP NÀY (tên bắt đầu bằng 'trai-ga-'): các app khác cùng tên miền github.io giữ nguyên.
 var MINE = /^trai-ga-/;
 // Chỉ lưu trang app và tệp của chính trang (icon, manifest) + thư viện đọc phiếu (pdf.js, tesseract) – có giới hạn số mục.
