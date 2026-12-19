@@ -1025,7 +1025,7 @@
     .tc-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
     @media (max-width: 900px) { .tc-grid { grid-template-columns: minmax(0, 1fr); } }
     .tc-view .card { margin: 0; min-width: 0; }
-    .tc-kpis { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .tc-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .tc-table td, .tc-table th { padding: 8px 10px; }
     .tc-table td.number, .tc-table th.number { white-space: nowrap; font-variant-numeric: tabular-nums; }
     .tc-table tr.tc-sec td { background: #f6ecdc; font-weight: 800; color: #6b3a1f; font-size: .8rem; text-transform: uppercase; letter-spacing: .02em; }
@@ -1310,7 +1310,7 @@
       body.printing-tc .kpi { padding: 10px !important; }
       body.printing-tc #tcChart .alt-svg { max-width: 520px; }
       @page { size: A4; margin: 12mm; }
-      body.printing-tc .report-kpis { display: grid !important; grid-template-columns: repeat(5, 1fr) !important; overflow: visible !important; }
+      body.printing-tc .report-kpis { display: grid !important; grid-template-columns: repeat(3, 1fr) !important; overflow: visible !important; }
     }
     /* chú thích biểu đồ tròn (v2): tên co lại (…), số tiền và % luôn nằm gọn trong thẻ, thẳng cột */
     .pie-two > .card { min-width: 0; overflow: hidden; }
@@ -1595,7 +1595,7 @@
       </div>
     </section>
     <button type="button" class="mrow mrow-solo" id="pwaInstall" hidden><svg class="mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M12 8v6M9.5 11.5 12 14l2.5-2.5"/></svg><span class="mr-l">Cài app vào màn hình chờ</span><span class="mr-ch" aria-hidden="true">›</span></button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 19/12/2026-i<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 19/12/2026-j<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -3830,6 +3830,7 @@
         const tgOpen = tgBooks(M).filter(b => b.bal > 0), tgBal = sumBy(tgOpen, b => b.bal), tgAccr = sumBy(tgOpen, b => b.accr);
         $('tcKpis').innerHTML =
           tbox('#1f9d55', '#e8f5ec', 'Doanh thu bán trứng', mf(C.rev), `${numberFormat.format(C.eggs)} quả đã xuất`, 'rev') +
+          tbox(C.opProfit >= 0 ? '#1f9d55' : '#e5533d', C.opProfit >= 0 ? '#e8f5ec' : '#fdecea', 'Lợi nhuận vận hành', mf(C.opProfit), `Doanh thu − chi vận hành${C.rev ? ' · ' + (C.opProfit / C.rev * 100).toFixed(0) + '% doanh thu' : ''}`, 'opProfit') +
           tbox(C.net >= 0 ? '#1f9d55' : '#e5533d', C.net >= 0 ? '#e8f5ec' : '#fdecea', 'Lợi nhuận ròng', mf(C.net), `Sau khấu hao ${mf(C.dep)}`, 'net') +
           tbox('#2f6fb0', '#eaf2fb', 'Tồn quỹ cuối kỳ', mf(cashEnd), tgBal > 0 ? 'Tiền mặt, chưa gồm tiền gửi' : 'Tiền vào − tiền ra luỹ kế', 'cashEnd') +
           tbox('#0f766e', '#e6f6f4', 'Tiền gửi ngân hàng', mf(tgBal), `Lãi tạm tính ${mf(tgAccr)}`).replace('<div class="card kpi"', '<div class="card kpi" data-tgk role="button" tabindex="0"') +
