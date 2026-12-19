@@ -1589,7 +1589,7 @@
       </div>
     </section>
     <button type="button" class="mrow mrow-solo" id="pwaInstall" hidden><svg class="mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M12 8v6M9.5 11.5 12 14l2.5-2.5"/></svg><span class="mr-l">Cài app vào màn hình chờ</span><span class="mr-ch" aria-hidden="true">›</span></button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 19/12/2026-c<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 19/12/2026-d<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -3621,9 +3621,12 @@
           });
           const idx = [...a.querySelectorAll('.tc-idx > div')].map(d => ({ cells: [txt(d.querySelector('span')), txt(d.querySelector('b')), txt(d.querySelector('small'))], kind: '' }));
           if (idx.length) tables.push({ head: [], rows: idx });
+          if (/^\d+\.\s*Khấu hao/i.test(title)) return;   // Liam 19/12: báo cáo xuất ra không có bảng khấu hao (trang Tài chính vẫn hiện)
           if (title && tables.length) secs.push({ title, tables });
         });
-        const notes = [...v.querySelectorAll('.tc-note')].filter(p => !p.closest('.tc-noprint')).map(txt).filter(Boolean).map(n => n.replace(/xem và sửa ở thẻ "Cài đặt khấu hao"/g, 'cài đặt ở trang Tài chính trong app'));
+        { let n = 0; secs.forEach(x => { if (/^\d+\.\s/.test(x.title)) x.title = (++n) + '. ' + x.title.replace(/^\d+\.\s*/, ''); }); }   // đánh số lại mục
+        const notes = [];   // Liam 19/12: báo cáo xuất ra không kèm đoạn giải thích cách tính
+        void [...v.querySelectorAll('.tc-note')].filter(p => !p.closest('.tc-noprint')).map(txt).filter(Boolean).map(n => n.replace(/xem và sửa ở thẻ "Cài đặt khấu hao"/g, 'cài đặt ở trang Tài chính trong app'));
         return { kind: 'tcfin', label: txt($('tcPLabel')) || 'Toàn bộ sổ', today: serverToday(), secs, notes };
       }
       function tcRptHtml(D) {
