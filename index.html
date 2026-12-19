@@ -1591,7 +1591,7 @@
       </div>
     </section>
     <button type="button" class="mrow mrow-solo" id="pwaInstall" hidden><svg class="mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M12 8v6M9.5 11.5 12 14l2.5-2.5"/></svg><span class="mr-l">Cài app vào màn hình chờ</span><span class="mr-ch" aria-hidden="true">›</span></button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 19/12/2026-g<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 19/12/2026-h<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -3900,8 +3900,7 @@
           card('Đàn gà bình quân', birds ? numberFormat.format(Math.round(birds)) + ' con' : '—', 'Theo số liệu trang trại trong kỳ', 'i:birds') +
           card('Lãi ròng / con / tháng', birds ? numberFormat.format(Math.round(C.net / birds / months)) + ' đ' : '—', '', 'i:netBird') +
           card('Tỷ suất lợi nhuận', C.rev ? (C.net / C.rev * 100).toFixed(1).replace('.', ',') + '%' : '—', 'Lợi nhuận ròng ÷ doanh thu', 'i:margin') +
-          card('Đã hoàn vốn', capital > 0 ? Math.max(0, earned / capital * 100).toFixed(1).replace('.', ',') + '%' : '—', `Lãi ròng luỹ kế ${moneyShort(earned)} / vốn góp ${moneyShort(capital)}`, 'i:payback') +
-          card('Thời gian hoàn vốn còn lại', !(capital > 0) ? '—' : pay ? `~${Math.ceil(pay)} tháng` : rest <= 0 ? 'Đã hoàn vốn' : '—', !(capital > 0) ? 'Chưa có khoản thu nào trùng tên người góp vốn' : pay ? `Theo lãi 3 tháng gần nhất ${moneyShort(last3)}/tháng · dự kiến ${(() => { const d = addDaysIso(R.to, Math.round(pay * 30.4375)); return d.slice(5, 7) + '/' + d.slice(0, 4); })()}` : rest <= 0 ? '' : 'Chưa có lãi để ước tính', 'i:payback');
+          card('Đã hoàn vốn', capital > 0 ? Math.max(0, earned / capital * 100).toFixed(1).replace('.', ',') + '%' : '—', `Lãi ròng luỹ kế ${moneyShort(earned)} / vốn góp ${moneyShort(capital)}`, 'i:payback');
         $('tcIdxNote').textContent = R.label;
         // 6. Monthly
         const months12 = []; let k = R.to.slice(0, 7);
