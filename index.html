@@ -1589,7 +1589,7 @@
       </div>
     </section>
     <button type="button" class="mrow mrow-solo" id="pwaInstall" hidden><svg class="mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M12 8v6M9.5 11.5 12 14l2.5-2.5"/></svg><span class="mr-l">Cài app vào màn hình chờ</span><span class="mr-ch" aria-hidden="true">›</span></button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 19/12/2026-b<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 19/12/2026-c<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -3611,6 +3611,7 @@
         if (kp.length) secs.push({ title: 'Tổng quan', head: [], tables: [kp] , w: [1, 1, 2] });
         v.querySelectorAll('article.card').forEach(a => {
           if (a.closest('.tc-noprint') || a.classList.contains('tc-noprint') || a.offsetParent === null && getComputedStyle(a).display === 'none') return;
+          if (a.id === 'tcDivCard' && !(divCtx && divCtx.d && divCtx.d.rounds.length)) return;   // chưa có đợt tạm chia nào → không đưa vào báo cáo
           const title = txt(a.querySelector('.card-head h2, h2')); const tables = [];
           a.querySelectorAll('table').forEach(t => {
             const head = t.tHead ? [...t.tHead.rows].map(r => [...r.cells].map(cellTxt)) : [];
