@@ -47,7 +47,7 @@ const ENTRIES = {
 };
 const DEFAULT_PASS = 'admin';
 const APP_URL = 'https://maixuanlam123-star.github.io/Trang-trai-QuangNinh-1/';   // máy chủ V1 (Sheet "Gà Đẻ Trứng QB") – mã nguồn như V2
-const SERVER_VERSION = '22/12/2026-b';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
+const SERVER_VERSION = '22/12/2026-c';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
 const DEFAULT_FLOCK = 38950;   // Số gà đầu kỳ mặc định khi chưa ai lưu
 
 const ROLE_KEYS = ['admin', 'mgr', 'viewer', 'entry'];
@@ -366,7 +366,7 @@ function doPostTrong_(e) {
     return out_({ ok: false, error: 'Dữ liệu gửi lên không hợp lệ' });
   }
   if (!body || typeof body !== 'object' || Array.isArray(body)) return out_({ ok: false, error: 'Dữ liệu gửi lên không hợp lệ' });
-  if (body.action !== undefined && (typeof body.action !== 'string' || !/^[A-Za-z]{2,20}$/.test(body.action))) return out_({ ok: false, error: 'Thao tác không hợp lệ' });
+  if (body.action !== undefined && (typeof body.action !== 'string' || !/^[A-Za-z][A-Za-z0-9]{1,19}$/.test(body.action))) return out_({ ok: false, error: 'Thao tác không hợp lệ' });
   return handle_(typeof body.token === 'string' ? body.token : '', body);
 }
 
