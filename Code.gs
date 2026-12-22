@@ -47,7 +47,7 @@ const ENTRIES = {
 };
 const DEFAULT_PASS = 'admin';
 const APP_URL = 'https://maixuanlam123-star.github.io/Trang-trai-QuangNinh-1/';   // máy chủ V1 (Sheet "Gà Đẻ Trứng QB") – mã nguồn như V2
-const SERVER_VERSION = '19/12/2026-a';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
+const SERVER_VERSION = '22/12/2026-b';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
 const DEFAULT_FLOCK = 38950;   // Số gà đầu kỳ mặc định khi chưa ai lưu
 
 const ROLE_KEYS = ['admin', 'mgr', 'viewer', 'entry'];
@@ -1240,6 +1240,14 @@ function v1Mig_() {
 function handle_(token, body) {
   T0_ = Date.now();
   try { v1Mig_(); } catch (e) { /* bỏ qua */ }
+  // App V2 vừa chép số liệu QN1 sang Sheet này (ghi bằng script nên onEdit không chạy) → đổi "đời" bộ nhớ đệm để app V1 thấy số mới ngay.
+  // Chỉ làm mới bộ nhớ đệm, không đọc/ghi dữ liệu nên không cần mật khẩu; tối đa 1 lần / 5 giây.
+  if (body && body.action === 'v2Bump') {
+    try { const c = CacheService.getScriptCache(); if (c.get('v2b')) return out_({ ok: true, skip: 1 }); c.put('v2b', '1', 5); } catch (e) { /* bỏ qua */ }
+    const ks = (Array.isArray(body.kinds) ? body.kinds : []).filter(function (k) { return GEN_KEYS[k]; });
+    bumpGen_(ks.length ? ks : null);
+    return out_({ ok: true });
+  }
   if (failCount_(body) >= FAIL_MAX) return out_({ ok: false, error: 'Máy này nhập sai mật khẩu quá nhiều lần. Hãy thử lại sau 15 phút.' });
   if (failGlobal_() >= FAIL_G_LOCK && !knownDid_(body)) return out_({ ok: false, error: 'Hệ thống đang tạm chặn đăng nhập từ máy mới 15 phút vì có nhiều lần nhập sai mật khẩu. Máy đã từng đăng nhập vẫn vào được bình thường.' });
   const who = roleOf_(token), isSess = String(token || '').indexOf(SESS_PREFIX) === 0;
