@@ -47,7 +47,7 @@ const ENTRIES = {
 };
 const DEFAULT_PASS = 'admin';
 const APP_URL = 'https://maixuanlam123-star.github.io/Trang-trai-QuangNinh-1/';   // máy chủ V1 (Sheet "Gà Đẻ Trứng QB") – mã nguồn như V2
-const SERVER_VERSION = '22/12/2026-c';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
+const SERVER_VERSION = '22/12/2026-d';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
 const DEFAULT_FLOCK = 38950;   // Số gà đầu kỳ mặc định khi chưa ai lưu
 
 const ROLE_KEYS = ['admin', 'mgr', 'viewer', 'entry'];
@@ -1240,11 +1240,14 @@ function v1Mig_() {
 function handle_(token, body) {
   T0_ = Date.now();
   try { v1Mig_(); } catch (e) { /* bỏ qua */ }
+  // 22/12/2026-d: một lần duy nhất làm mới bộ nhớ đệm QN1 để app V1 thấy ngay số V2 đã chép trước bản sửa v2Bump
+  try { const pp = PropertiesService.getScriptProperties(); if (pp.getProperty('v2bFix') !== '1') { CacheService.getScriptCache().removeAll(['gen@QN1', 'genF@QN1', 'genS@QN1', 'genL@QN1']); pp.setProperty('v2bFix', '1'); } } catch (e) { /* bỏ qua */ }
   // App V2 vừa chép số liệu QN1 sang Sheet này (ghi bằng script nên onEdit không chạy) → đổi "đời" bộ nhớ đệm để app V1 thấy số mới ngay.
-  // Chỉ làm mới bộ nhớ đệm, không đọc/ghi dữ liệu nên không cần mật khẩu; tối đa 1 lần / 5 giây.
+  // Chỉ làm mới bộ nhớ đệm, không đọc/ghi dữ liệu nên không cần mật khẩu.
   if (body && body.action === 'v2Bump') {
-    try { const c = CacheService.getScriptCache(); if (c.get('v2b')) return out_({ ok: true, skip: 1 }); c.put('v2b', '1', 5); } catch (e) { /* bỏ qua */ }
+    // không chặn lần báo liền nhau: lưu số liệu ngày rồi thu chi trong vài giây thì lần báo thứ hai cũng phải làm mới (22/12/2026-d)
     const ks = (Array.isArray(body.kinds) ? body.kinds : []).filter(function (k) { return GEN_KEYS[k]; });
+    FARM_ = 'QN1';   // V2 chỉ chép trại QN1; lúc này chưa chọn trại nên FARM_ còn rỗng → trước đây đổi nhầm khoá 'genF@' (22/12/2026-d)
     bumpGen_(ks.length ? ks : null);
     return out_({ ok: true });
   }
