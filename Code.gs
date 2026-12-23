@@ -47,7 +47,7 @@ const ENTRIES = {
 };
 const DEFAULT_PASS = 'admin';
 const APP_URL = 'https://maixuanlam123-star.github.io/Trang-trai-QuangNinh-1/';   // máy chủ V1 (Sheet "Gà Đẻ Trứng QB") – mã nguồn như V2
-const SERVER_VERSION = '22/12/2026-d';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
+const SERVER_VERSION = '23/12/2026-a';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
 const DEFAULT_FLOCK = 38950;   // Số gà đầu kỳ mặc định khi chưa ai lưu
 
 const ROLE_KEYS = ['admin', 'mgr', 'viewer', 'entry'];
@@ -281,6 +281,79 @@ function listRaw_(ss, sheet, fresh) {
   const raw = { count: count, keys: keys, block: block };
   cachePut_('listRaw', gen, raw);
   return raw;
+}
+
+// Dựng nội dung 'list' từ khối số liệu đã đọc: dùng chung cho lúc app hỏi và lúc dựng sẵn (warmAll_)
+function listRows_(props, who, dates, today) {
+  const block = dates.block || [];
+  const records = [];
+  const from = addDays_(today, -6);
+  block.forEach(function (r, i) {
+    const key = dates.keys[i];
+    const white = r[COL.white - COL.deaths];
+    if (!key || white === '' || white === null || !isFinite(Number(white))) return;   // chưa nhập số liệu ngày này
+    if (who.role === 'entry') {
+      // Người nhập liệu chỉ thấy số liệu do chính mình nhập trong 7 ngày gần đây (tính cả hôm nay)
+      if (String(r[COL.by - COL.deaths] || '') !== who.name || key < from || key > today) return;
+    }
+    records.push({
+      date: key,
+      deaths: num_(r[0]),
+      whiteEggs: num_(white),
+      redEggs: num_(r[COL.red - COL.deaths]),
+      brokenEggs: num_(r[COL.broken - COL.deaths]),
+      huyEggs: num_(r[COL.huy - COL.deaths]),
+      notes: String(r[COL.notes - COL.deaths] || '')
+    });
+  });
+  const lockedNow = lockedFrom_(dates, block);
+  const lockedJson = JSON.stringify(lockedNow);
+  if (props.getProperty(fk_('lockedDates')) !== lockedJson) props.setProperty(fk_('lockedDates'), lockedJson);
+  const subsAll = loadSubs_(props), subs = [];
+  Object.keys(subsAll).sort().forEach(function (d) {
+    const s = subsAll[d];
+    if (who.role === 'viewer') return;
+    if (who.role === 'entry' && s.by !== who.name) return;
+    const idx = dates.keys.indexOf(d), cur = idx >= 0 ? block[idx] : null;
+    const had = cur && cur[COL.white - COL.deaths] !== '' && cur[COL.white - COL.deaths] !== null;
+    subs.push({ had: !!had, old: had ? { whiteEggs: num_(cur[COL.white - COL.deaths]), redEggs: num_(cur[COL.red - COL.deaths]), brokenEggs: num_(cur[COL.broken - COL.deaths]), deaths: num_(cur[0]) } : null, date: d, by: s.by, at: s.at, deaths: num_(s.deaths), whiteEggs: num_(s.whiteEggs), redEggs: num_(s.redEggs), brokenEggs: num_(s.brokenEggs), notes: String(s.notes || '') });
+  });
+  return { records: records, subs: subs, locked: lockedNow };
+}
+function listSave_(props, who, records, subs, today, listGen) {
+  const flock = props.getProperty(fk_('initialFlock'));
+  let alerts = null;
+  try { alerts = JSON.parse(props.getProperty(fk_('alerts')) || 'null'); } catch (err) { alerts = null; }
+  const lo = { ok: true, farm: FARM_, role: who.role, name: who.name, uid: who.id || '', today: today, records: records, submissions: subs, subsVer: props.getProperty(fk_('subsVer')) || '0', initialFlock: flock === null ? DEFAULT_FLOCK : Number(flock), alerts: alerts, serverTime: new Date().toISOString(), srv: SERVER_VERSION, gen: listGen };
+  lo.ms = Date.now() - T0_;
+  cachePut_('listOut' + who.role, listGen, lo);
+  cachePut_('listLast' + who.role, '', lo, 21600);   // bản gần nhất (6 giờ) để trả ngay khi máy chủ đang bận
+  return lo;
+}
+// 23/12/2026-a: V2 vừa chép số sang → dựng sẵn kết quả ngay trong lần báo này (V2 gọi ở nền, không ai phải chờ), để người mở app V1 đầu tiên
+// nhận số mới từ bộ nhớ đệm, không phải chờ đọc Google Sheet. Đời (gen) lấy TRƯỚC khi đọc Sheet nên có ai ghi xen giữa thì bản dựng sẵn tự bị bỏ.
+// v2Bump không cần mật khẩu nên không trả số liệu và chỉ dựng sẵn tối đa 20 lần / 10 phút; quá mức thì app tự đọc như trước.
+function warmAll_(kinds) {
+  const done = [];
+  try {
+    const c = CacheService.getScriptCache(), k = 'warm:' + Math.floor(Date.now() / 600000), n = Number(c.get(k)) || 0;
+    if (n >= 20) return done;
+    c.put(k, String(n + 1), 900);
+    farmSet_('QN1'); if (FARM_ !== 'QN1') return done;   // đặt cả tên các tab của trại
+    const all = !kinds.length, ss = SpreadsheetApp.getActiveSpreadsheet(), step = function (name, f) { try { f(); done.push(name); } catch (e) { /* app tự đọc như trước */ } };
+    if (all || kinds.indexOf('F') >= 0) step('F', function () {
+      const gen = cacheGen_('F'), props = PropertiesService.getScriptProperties(), today = todayVn_(), dates = listRaw_(ss, ss.getSheetByName(SHEET_NAME), false);
+      ['admin', 'viewer'].forEach(function (role) {
+        const who = { role: role, name: '', id: '' }, r = listRows_(props, who, dates, today);
+        listSave_(props, who, r.records, r.subs, today, gen);
+      });
+    });
+    if (all || kinds.indexOf('F') >= 0 || kinds.indexOf('S') >= 0) step('S', function () { finList_(ss, { role: 'admin' }, false); });   // số trứng ở Xuất hàng lấy từ sổ Trang trại
+    if (all || kinds.indexOf('L') >= 0) step('L', function () { labList_(ss, { role: 'admin' }, false); });
+    step('N', accFlush_);   // ghi nhật ký đăng nhập đang chờ ở đây, thay vì bắt người mở app chờ
+    step('G', ghGiu_);
+  } catch (e) { /* bỏ qua: số liệu đã làm mới, chỉ là chưa dựng sẵn */ }
+  return done;
 }
 
 function todayVn_() { return Utilities.formatDate(new Date(), TZ_VN, 'yyyy-MM-dd'); }
@@ -1249,7 +1322,8 @@ function handle_(token, body) {
     const ks = (Array.isArray(body.kinds) ? body.kinds : []).filter(function (k) { return GEN_KEYS[k]; });
     FARM_ = 'QN1';   // V2 chỉ chép trại QN1; lúc này chưa chọn trại nên FARM_ còn rỗng → trước đây đổi nhầm khoá 'genF@' (22/12/2026-d)
     bumpGen_(ks.length ? ks : null);
-    return out_({ ok: true });
+    const warm = warmAll_(ks);
+    return out_({ ok: true, warm: warm, ms: Date.now() - T0_ });
   }
   if (failCount_(body) >= FAIL_MAX) return out_({ ok: false, error: 'Máy này nhập sai mật khẩu quá nhiều lần. Hãy thử lại sau 15 phút.' });
   if (failGlobal_() >= FAIL_G_LOCK && !knownDid_(body)) return out_({ ok: false, error: 'Hệ thống đang tạm chặn đăng nhập từ máy mới 15 phút vì có nhiều lần nhập sai mật khẩu. Máy đã từng đăng nhập vẫn vào được bình thường.' });
@@ -1350,6 +1424,7 @@ function handle_(token, body) {
     if (action === 'subs') {
       // Chỉ trả "số phiên bản" của hàng chờ duyệt để máy khách biết có thay đổi hay chưa
       // kèm "đời" dữ liệu (gen): máy khách thấy gen đổi mới tải lại Trang trại / Xuất hàng / Thu chi → không phải tải lại liên tục
+      try { ghGiu_(); } catch (e) { /* bỏ qua */ }
       const gm = genRead_(), gF = gm.gen + '.' + gm.genF;
       return out_({ ok: true, ver: PropertiesService.getScriptProperties().getProperty(fk_('subsVer')) || '0', role: who.role, gen: cacheGen_(), gl: gF, gs: gF + '.' + gm.genS, gb: gm.gen + '.' + gm.genL });
     }
@@ -1380,7 +1455,7 @@ function handle_(token, body) {
     // 'list' của quản trị / chỉ xem: dùng nguyên kết quả đã tính (theo đời dữ liệu) → không phải mở Google Sheet
     if (action === 'list' && who.role !== 'entry' && body.fresh !== true) {
       const g0 = cacheGen_('F'), hit = cacheGet_('listOut' + who.role, g0);
-      if (hit) { hit.name = who.name; hit.today = todayVn_(); hit.serverTime = new Date().toISOString(); hit.srv = SERVER_VERSION; hit.gen = g0; hit.cat = catPublic_(); hit.ms = Date.now() - T0_; return out_(hit); }
+      if (hit) { hit.name = who.name; hit.uid = who.id || ''; hit.today = todayVn_(); hit.serverTime = new Date().toISOString(); hit.srv = SERVER_VERSION; hit.gen = g0; hit.cat = catPublic_(); hit.ms = Date.now() - T0_; return out_(hit); }
     }
     if (action === 'login' && !who.sess) {   // đăng nhập bằng mật khẩu → cấp mã phiên (app lưu mã phiên, không lưu mật khẩu)
       const u = usersLoad_().find(function (x) { return x.id === who.id; });
@@ -1395,12 +1470,11 @@ function handle_(token, body) {
         const c = CacheService.getScriptCache();
         if (c.get('listBusy@' + FARM_)) {
           const last = cacheGet_('listLast' + who.role, '');
-          if (last) { last.name = who.name; last.today = todayVn_(); last.srv = SERVER_VERSION; last.stale = 1; last.ms = Date.now() - T0_; return out_(last); }
+          if (last) { last.name = who.name; last.uid = who.id || ''; last.today = todayVn_(); last.srv = SERVER_VERSION; last.stale = 1; last.ms = Date.now() - T0_; return out_(last); }
         } else { c.put('listBusy@' + FARM_, '1', 90); listBusy = true; }
       } catch (e) { /* không có bộ nhớ đệm: cứ đọc Sheet */ }
     }
     const listGen = action === 'list' ? cacheGen_('F') : '';
-    if (action === 'list') accFlush_();
     const ss = SpreadsheetApp.getActiveSpreadsheet();
     const sheet = ss.getSheetByName(SHEET_NAME);
     if (!sheet) return out_({ ok: false, error: 'Không thấy tab "' + SHEET_NAME + '" trong file' });
@@ -1425,47 +1499,9 @@ function handle_(token, body) {
 
     // Đọc toàn bộ số liệu để các máy làm mới cho nhau
     if (action === 'list') {
-      const block = dates.block || [];
-      const records = [];
-      const today = todayVn_(), from = addDays_(today, -6);
-      block.forEach(function (r, i) {
-        const key = dates.keys[i];
-        const white = r[COL.white - COL.deaths];
-        if (!key || white === '' || white === null || !isFinite(Number(white))) return;   // chưa nhập số liệu ngày này
-        if (who.role === 'entry') {
-          // Người nhập liệu chỉ thấy số liệu do chính mình nhập trong 7 ngày gần đây (tính cả hôm nay)
-          if (String(r[COL.by - COL.deaths] || '') !== who.name || key < from || key > today) return;
-        }
-        records.push({
-          date: key,
-          deaths: num_(r[0]),
-          whiteEggs: num_(white),
-          redEggs: num_(r[COL.red - COL.deaths]),
-          brokenEggs: num_(r[COL.broken - COL.deaths]),
-          huyEggs: num_(r[COL.huy - COL.deaths]),
-          notes: String(r[COL.notes - COL.deaths] || '')
-        });
-      });
-      const lockedNow = lockedFrom_(dates, block);
-      const lockedJson = JSON.stringify(lockedNow);
-      if (props.getProperty(fk_('lockedDates')) !== lockedJson) props.setProperty(fk_('lockedDates'), lockedJson);
-      const subsAll = loadSubs_(props), subs = [];
-      Object.keys(subsAll).sort().forEach(function (d) {
-        const s = subsAll[d];
-        if (who.role === 'viewer') return;
-        if (who.role === 'entry' && s.by !== who.name) return;
-        const idx = dates.keys.indexOf(d), cur = idx >= 0 ? block[idx] : null;
-        const had = cur && cur[COL.white - COL.deaths] !== '' && cur[COL.white - COL.deaths] !== null;
-        subs.push({ had: !!had, old: had ? { whiteEggs: num_(cur[COL.white - COL.deaths]), redEggs: num_(cur[COL.red - COL.deaths]), brokenEggs: num_(cur[COL.broken - COL.deaths]), deaths: num_(cur[0]) } : null, date: d, by: s.by, at: s.at, deaths: num_(s.deaths), whiteEggs: num_(s.whiteEggs), redEggs: num_(s.redEggs), brokenEggs: num_(s.brokenEggs), notes: String(s.notes || '') });
-      });
+      const today = todayVn_(), rows = listRows_(props, who, dates, today), records = rows.records, subs = rows.subs, lockedNow = rows.locked;
       if (who.role === 'entry') return out_({ ok: true, role: who.role, name: who.name, uid: who.id || '', today: today, records: records, locked: lockedNow, submissions: subs, subsVer: props.getProperty(fk_('subsVer')) || '0', serverTime: new Date().toISOString(), srv: SERVER_VERSION });
-      const flock = props.getProperty(fk_('initialFlock'));
-      let alerts = null;
-      try { alerts = JSON.parse(props.getProperty(fk_('alerts')) || 'null'); } catch (err) { alerts = null; }
-      const lo = { ok: true, farm: FARM_, role: who.role, name: who.name, uid: who.id || '', today: today, records: records, submissions: subs, subsVer: props.getProperty(fk_('subsVer')) || '0', initialFlock: flock === null ? DEFAULT_FLOCK : Number(flock), alerts: alerts, serverTime: new Date().toISOString(), srv: SERVER_VERSION, gen: listGen };
-      lo.ms = Date.now() - T0_;
-      cachePut_('listOut' + who.role, listGen, lo);
-      cachePut_('listLast' + who.role, '', lo, 21600);   // bản gần nhất (6 giờ) để trả ngay khi máy chủ đang bận
+      const lo = listSave_(props, who, records, subs, today, listGen);
       if (listBusy) { try { CacheService.getScriptCache().remove('listBusy@' + FARM_); } catch (e) { /* tự hết sau 90 giây */ } }
       return out_(Object.assign({}, lo, { cat: catPublic_() }));
     }
@@ -1994,14 +2030,17 @@ const GH_GIAY = 300;                  // 5 phút kiểm tra GitHub một lần
 const GH_KHOA = 'ghCode';             // khoá đệm + bản tốt gần nhất (Script Properties)
 let GH_MOD_ = undefined;              // undefined: chưa xét; null: dùng chính file này; object: bản từ GitHub
 
-function ghTai_() {   // tải Code.gs từ GitHub; chỉ nhận code có handle_ và SERVER_VERSION
+function ghTai_(etag) {   // tải Code.gs từ GitHub; chỉ nhận code có handle_ và SERVER_VERSION. Có etag: GitHub trả 304 (không đổi) → 'SAME', khỏi tải lại cả tệp
   try {
-    const r = UrlFetchApp.fetch(GH_URL + '?t=' + Math.floor(Date.now() / 60000), { muteHttpExceptions: true, followRedirects: true });
+    const r = UrlFetchApp.fetch(GH_URL + '?t=' + Math.floor(Date.now() / 60000), { muteHttpExceptions: true, followRedirects: true, headers: etag ? { 'If-None-Match': etag } : {} });
+    if (r.getResponseCode() === 304) return 'SAME';
     if (r.getResponseCode() !== 200) return null;
-    const code = r.getContentText('UTF-8');
+    const code = r.getContentText('UTF-8'), h = r.getHeaders ? r.getHeaders() : {};
+    GH_ETAG_ = String(h.ETag || h.Etag || h.etag || '');
     return /function\s+handle_\s*\(/.test(code) && /SERVER_VERSION\s*=/.test(code) ? code : null;
   } catch (e) { return null; }
 }
+let GH_ETAG_ = '';
 function ghVer_(code) { const m = String(code || '').match(/SERVER_VERSION\s*=\s*'([^']*)'/); return m ? m[1] : ''; }
 function ghBien_(code) {   // biên dịch thành module riêng: tên hàm bên trong không đụng file đang chạy
   return new Function(code + '\n;return { doGetTrong_: doGetTrong_, doPostTrong_: doPostTrong_, bumpGen_: bumpGen_, capQuyenDrive: capQuyenDrive, SERVER_VERSION: SERVER_VERSION };')();
@@ -2009,8 +2048,9 @@ function ghBien_(code) {   // biên dịch thành module riêng: tên hàm bên 
 function ghCacheGet_() {
   try { const c = CacheService.getScriptCache(), n = Number(c.get(GH_KHOA + '#n')); if (!n) return null; const keys = []; for (let i = 0; i < n; i++) keys.push(GH_KHOA + '#' + i); const m = c.getAll(keys); let s = ''; for (let i = 0; i < n; i++) { if (m[keys[i]] == null) return null; s += m[keys[i]]; } return s; } catch (e) { return null; }
 }
-function ghCachePut_(code) {   // code rỗng = "GitHub trùng bản này" (khỏi tải lại trong 5 phút)
-  try { const put = {}, size = 30000; let n = 0; for (let i = 0; i < code.length; i += size) put[GH_KHOA + '#' + (n++)] = code.slice(i, i + size); put[GH_KHOA + '#n'] = String(n || -1); CacheService.getScriptCache().putAll(put, GH_GIAY); } catch (e) { /* bỏ qua */ }
+function ghDaXem_() { try { CacheService.getScriptCache().put(GH_KHOA + '#xem', '1', GH_GIAY); } catch (e) { /* bỏ qua */ } }
+function ghCachePut_(code) {   // code rỗng = "GitHub trùng bản này". Giữ 6 giờ; cứ 5 phút hỏi GitHub một lần (dấu '#xem')
+  try { const put = {}, size = 30000; let n = 0; for (let i = 0; i < code.length; i += size) put[GH_KHOA + '#' + (n++)] = code.slice(i, i + size); put[GH_KHOA + '#n'] = String(n || -1); put[GH_KHOA + '#nen'] = SERVER_VERSION; if (GH_ETAG_) put[GH_KHOA + '#etag'] = GH_ETAG_; CacheService.getScriptCache().putAll(put, 21600); ghDaXem_(); } catch (e) { /* bỏ qua */ }
 }
 function ghCat_(code) {   // bản tốt gần nhất: mỗi phần ≤ 2.500 ký tự (dưới giới hạn 9 KB/khoá)
   const p = PropertiesService.getScriptProperties(), old = Number(p.getProperty(GH_KHOA + '#n')) || 0, put = {}, size = 2500;
@@ -2019,8 +2059,8 @@ function ghCat_(code) {   // bản tốt gần nhất: mỗi phần ≤ 2.500 k�
   for (let i = n; i < old; i++) p.deleteProperty(GH_KHOA + '#' + i);
 }
 function ghDocCat_() {
-  const p = PropertiesService.getScriptProperties(), n = Number(p.getProperty(GH_KHOA + '#n')) || 0;
-  let s = ''; for (let i = 0; i < n; i++) s += p.getProperty(GH_KHOA + '#' + i) || '';
+  const p = PropertiesService.getScriptProperties().getProperties(), n = Number(p[GH_KHOA + '#n']) || 0;   // một lần đọc (trước đây hơn 60 lần, mỗi 5 phút làm một yêu cầu chậm vài giây)
+  let s = ''; for (let i = 0; i < n; i++) s += p[GH_KHOA + '#' + i] || '';
   return n ? s : null;
 }
 // Trả về module bản GitHub nếu khác bản đang dán, hoặc null để chạy chính file này.
@@ -2028,8 +2068,22 @@ function ghMod_(epTai) {
   if (GH_MOD_ !== undefined && !epTai) return GH_MOD_;
   let code = null;
   if (!epTai) {
-    try { if (CacheService.getScriptCache().get(GH_KHOA + '#n') === '-1') return (GH_MOD_ = null); } catch (e) { /* bỏ qua */ }
-    code = ghCacheGet_();
+    let c = null, st = {}; try { c = CacheService.getScriptCache(); st = c.getAll([GH_KHOA + '#n', GH_KHOA + '#xem', GH_KHOA + '#etag', GH_KHOA + '#nen']) || {}; } catch (e) { st = {}; }
+    const same = st[GH_KHOA + '#n'] === '-1' && st[GH_KHOA + '#nen'] === SERVER_VERSION;   // GitHub trùng đúng bản đang dán này
+    code = same ? null : ghCacheGet_();
+    if (code && ghVer_(code) === SERVER_VERSION) code = null;   // vừa dán đúng bản này vào Apps Script
+    if (same || code) {
+      if (st[GH_KHOA + '#xem']) { if (same) return (GH_MOD_ = null); }
+      else {   // quá 5 phút: hỏi GitHub có bản mới không; không đổi (hoặc GitHub lỗi) thì dùng tiếp bản đang có
+        const moi = ghTai_(st[GH_KHOA + '#etag'] || '');
+        if (moi && moi !== 'SAME' && moi !== code && ghVer_(moi) !== SERVER_VERSION) {
+          try { const m = ghBien_(moi); ghCachePut_(moi); if (moi !== ghDocCat_()) ghCat_(moi); return (GH_MOD_ = m); } catch (e) { /* bản GitHub lỗi: dùng tiếp */ }
+        }
+        if (moi && moi !== 'SAME' && ghVer_(moi) === SERVER_VERSION) { ghCachePut_(''); return (GH_MOD_ = null); }
+        ghDaXem_();
+        if (same) return (GH_MOD_ = null);
+      }
+    }
   }
   if (!code) {
     const moi = ghTai_();
@@ -2040,6 +2094,18 @@ function ghMod_(epTai) {
     ghCachePut_(code);
   }
   try { return (GH_MOD_ = ghBien_(code)); } catch (e) { return (GH_MOD_ = null); }
+}
+// Bộ nạp đang dán trong Apps Script có thể là bản cũ: chỉ nhớ mã 5 phút, nên ai mở app sau 5 phút cũng phải chờ tải lại cả tệp từ GitHub.
+// Hàm này chạy trong lượt hỏi nhẹ 'subs' / lúc V2 báo có số mới: gia hạn mã đang nhớ thành 6 giờ và hỏi GitHub xem có bản mới không (5 phút một lần).
+function ghGiu_() {
+  const c = CacheService.getScriptCache(), st = c.getAll([GH_KHOA + '#n', GH_KHOA + '#xem', GH_KHOA + '#etag']) || {};
+  if (!(Number(st[GH_KHOA + '#n']) > 0) || st[GH_KHOA + '#xem']) return;   // đang chạy chính file dán, hoặc vừa hỏi xong
+  ghDaXem_();
+  const cur = ghCacheGet_(), moi = ghTai_(cur ? st[GH_KHOA + '#etag'] || '' : '');
+  if (!moi) return;                                     // GitHub lỗi: để bộ nạp tự xử như trước
+  if (moi === 'SAME') { GH_ETAG_ = st[GH_KHOA + '#etag']; if (cur) ghCachePut_(cur); return; }
+  if (moi !== cur) { try { ghBien_(moi); } catch (e) { return; } }   // bản lỗi cú pháp: không nhận
+  ghCachePut_(moi); if (moi !== ghDocCat_()) ghCat_(moi);
 }
 function doGet(e) { let m = null; try { m = ghMod_(); } catch (err) { m = null; } return m ? m.doGetTrong_(e) : doGetTrong_(e); }
 function doPost(e) { let m = null; try { m = ghMod_(); } catch (err) { m = null; } return m ? m.doPostTrong_(e) : doPostTrong_(e); }

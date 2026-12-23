@@ -190,6 +190,7 @@
     .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 15px; }
     .card-head h2 { font-size: 1.05rem; letter-spacing: -.015em; }
     .card-head span { color: var(--muted); font-size: .82rem; }
+    .card-head .lt-r { text-align: right; line-height: 1.25; } .card-head #latestLoad { display: block; font-size: .74rem; font-weight: 600; color: var(--muted); } .card-head #latestLoad[hidden] { display: none; } .card-head #latestLoad.bad { color: #b42318; }
     .chart-wrap { position: relative; height: 300px; }
     canvas { width: 100%; height: 100%; }
     .dashboard-grid .chart-card { display: flex; flex-direction: column; }
@@ -1595,7 +1596,7 @@
       </div>
     </section>
     <button type="button" class="mrow mrow-solo" id="pwaInstall" hidden><svg class="mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M12 8v6M9.5 11.5 12 14l2.5-2.5"/></svg><span class="mr-l">Cài app vào màn hình chờ</span><span class="mr-ch" aria-hidden="true">›</span></button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 19/12/2026-j<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 23/12/2026-a<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -1949,7 +1950,7 @@
         <div class="legend"><span class="legend-item"><i class="legend-dot white-dot"></i>Trứng trắng</span><span class="legend-item"><i class="legend-dot red-dot"></i>Trứng đỏ</span><span class="legend-item"><i class="legend-dot" style="background:#1f9d55"></i>Tỷ lệ đẻ</span></div>
       </article>
       <article class="card today-card tint-green">
-        <div class="card-head"><h2 id="latestTitle">Số liệu mới nhất</h2><span id="latestDate"></span></div>
+        <div class="card-head"><h2 id="latestTitle">Số liệu mới nhất</h2><span class="lt-r"><span id="latestDate"></span><span id="latestLoad" role="status" hidden></span></span></div>
         <div id="latestSummary"></div>
       </article>
     </section>
@@ -6937,9 +6938,16 @@
       }
 
       // Tải số liệu mới nhất từ Sheet để mọi máy thấy giống nhau
+      // Đang tải số mới thì ghi rõ cạnh ngày: số đang hiện là số lưu trong máy từ lần mở trước, có thể chưa phải mới nhất (23/12/2026-a)
+      let loadMarkT = 0;
+      function loadMark(st) {
+        clearTimeout(loadMarkT); const e = $('latestLoad'); if (!e) return;
+        const set = (t, bad) => { e.textContent = t; e.classList.toggle('bad', !!bad); e.hidden = !t; };
+        if (st === 'on') loadMarkT = setTimeout(() => set('Đang tải số mới…'), 300); else set(st === 'bad' ? 'Chưa tải được số mới' : '', st === 'bad');
+      }
       async function pullSync(manual, fresh) {
         if (pulling || syncing || !syncReady() || !sync.role || sync.def) return;
-        pulling = true;
+        pulling = true; loadMark('on'); let markEnd = '';
         try {
           if (Object.keys(sync.pending).length) await flushSync();
           if (sync.flockPending) await flushFlock();
@@ -6984,10 +6992,10 @@
           if (sync.flockPending) await flushFlock();
         } catch (error) {
           if (isAuthError(error)) { forceLogout('Mật khẩu không còn hiệu lực hoặc đã bị thu hồi. Hãy đăng nhập lại.'); return; }
-          listFailN++; listFailAt = Date.now();
+          listFailN++; listFailAt = Date.now(); markEnd = 'bad';
           setSyncStatus('Chưa làm mới được', 'error');
           setSyncMessage(`Không làm mới được: ${error.message}`, true);
-        } finally { pulling = false; }
+        } finally { pulling = false; loadMark(markEnd); }
       }
 
       // ----- đổi mật khẩu (mọi người) & quản lý tài khoản (quản trị) -----
