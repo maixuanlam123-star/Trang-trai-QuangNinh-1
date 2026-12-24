@@ -298,6 +298,7 @@
     .metric small { display: block; color: var(--muted); font-size: .74rem; }
     .modal-card h3.modal-h { font-size: .95rem; margin: 16px 0 8px; }
     .modal-card .alert-zone { margin-bottom: 0; }
+    #confModal { z-index: 95; } .conf-wrap { margin: 14px 0; } .conf-table { width: 100%; min-width: 0; table-layout: fixed; } .conf-table th:first-child { width: 36%; } .conf-table td { overflow-wrap: break-word; white-space: normal; } .conf-table .khac td { font-weight: 750; } .conf-table .khac td:last-child { color: var(--green-800); }
     @media (max-width: 620px) { .metric-grid { grid-template-columns: 1fr 1fr; } .modal-card { padding: 16px; } .care-card { padding: 16px; } .care-item { flex-direction: column; gap: 6px; } }
     .alert-zone { display: grid; gap: 10px; margin-bottom: 18px; }
     .alert-item { display: flex; gap: 12px; align-items: flex-start; padding: 13px 16px; border-radius: 14px; border: 1px solid; }
@@ -1596,7 +1597,7 @@
       </div>
     </section>
     <button type="button" class="mrow mrow-solo" id="pwaInstall" hidden><svg class="mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M12 8v6M9.5 11.5 12 14l2.5-2.5"/></svg><span class="mr-l">Cài app vào màn hình chờ</span><span class="mr-ch" aria-hidden="true">›</span></button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 24/12/2026-b<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 24/12/2026-c<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -2045,6 +2046,14 @@
         <div class="form-actions"><button type="submit" class="button button-primary" id="labSave">Lưu vào sổ</button><button type="button" class="button button-plain" id="labAddMore">+ Thêm kết quả</button><button type="button" class="button button-plain" id="labModalCancel">Hủy</button></div>
       </form>
     </div>
+    <div class="modal modal-center" id="confModal" hidden>
+      <div class="modal-card" role="alertdialog" aria-modal="true" aria-labelledby="confTitle" style="max-width:480px">
+        <h2 id="confTitle"></h2>
+        <p class="modal-sub" id="confSub"></p>
+        <div class="table-wrap conf-wrap"><table class="alt-table conf-table"><thead><tr><th></th><th class="number">Trong sổ</th><th class="number">Vừa nhập</th></tr></thead><tbody id="confBody"></tbody></table></div>
+        <div class="form-actions"><button type="button" class="button button-secondary" id="confKeep">Giữ số trong sổ</button><button type="button" class="button button-primary" id="confMine">Ghi số vừa nhập</button></div>
+      </div>
+    </div>
     <div class="modal modal-center" id="pwModal" hidden>
       <form class="modal-card" id="pwForm" role="dialog" aria-modal="true" aria-labelledby="pwTitle" style="max-width:440px">
         <button type="button" class="modal-close" id="pwClose" aria-label="Đóng">✕</button>
@@ -2226,7 +2235,7 @@
       const DEFAULT_ALERTS = { deathDay: 0.05, death7: 0.15, rateMin: 90, rateDrop: 3, brokenDay: 0.5, brokenHigh: 1, broken7: 0.4 };
       let state = { version: DATA_VERSION, initialFlock: 0, records: [], alerts: { ...DEFAULT_ALERTS } };
       let lastAlertSignature = null;
-      let editingDate = null;
+      let editingDate = null, editBase = null;   // editBase: số của ngày lúc bấm Sửa (để biết máy khác có sửa xen vào không)
       const PAGE_SIZE = 10;
       let historyPage = 1;
       let toastTimer = null;
@@ -2784,14 +2793,14 @@
       function startEdit(date) {
         if (!isAdmin() && !isEntry()) return;
         const row = isEntry() ? subs.find(item => item.date === date) : state.records.find(item => item.date === date); if (!row) return;
-        openForm(true); editingDate = date; els.date.value = row.date; els.white.value = row.whiteEggs; els.red.value = row.redEggs; els.broken.value = row.brokenEggs; els.deaths.value = row.deaths; els.notes.value = row.notes;
+        openForm(true); editingDate = date; editBase = rowPayload(row); els.date.value = row.date; els.white.value = row.whiteEggs; els.red.value = row.redEggs; els.broken.value = row.brokenEggs; els.deaths.value = row.deaths; els.notes.value = row.notes;
         els.save.textContent = 'Cập nhật số liệu'; els.editNotice.classList.add('show'); updateLockUi(); if (!TOUCH()) els.date.focus(); window.scrollTo({ top: 0, behavior: 'smooth' });
       }
       function removeRecord(date) {
         if (!isAdmin()) return;
         const row = state.records.find(item => item.date === date); if (!row) return;
         if (!window.confirm(`Xóa bản ghi ngày ${formatDate(date)}?`)) return;
-        state.records = state.records.filter(item => item.date !== date); saveState(); queueSync(date, 'd');
+        state.records = state.records.filter(item => item.date !== date); saveState(); queueSync(date, 'd', [rowPayload(row)]);
         if (editingDate === date) resetForm(); render(); showToast('Đã xóa bản ghi.');
       }
       els.form.addEventListener('submit', event => {
@@ -2804,7 +2813,7 @@
         const record = { date, whiteEggs: safeNumber(els.white.value), redEggs: safeNumber(els.red.value), brokenEggs: safeNumber(els.broken.value), huyEggs: isEntry() ? 0 : safeNumber((state.records.find(item => item.date === (editingDate || date)) || {}).huyEggs), deaths: safeNumber(els.deaths.value), notes: els.notes.value.trim().slice(0, 240) };
         if (isEntry()) {
           subs = [...subs.filter(s => s.date !== date), { date, by: sync.name, ...record }];
-          render(); queueSync(date, 'u'); resetForm(); showToast('Đã gửi số liệu, đang chờ quản trị viên duyệt.');
+          render(); queueSync(date, 'u', baseOf(date)); resetForm(); showToast('Đã gửi số liệu, đang chờ quản trị viên duyệt.');
           return;
         }
         if (editingDate && date !== editingDate && state.records.some(item => item.date === date)) { showToast('Ngày này đã có bản ghi. Hãy cập nhật bản ghi sẵn có.', true); return; }
@@ -2813,14 +2822,14 @@
         const flockBefore = isEntry() ? Infinity : flockBeforeDate(date, editingDate || date);
         if (record.deaths > flockBefore) { showToast(`Số gà chết không thể lớn hơn ${numberFormat.format(flockBefore)} gà hiện có vào ngày này.`, true); return; }
         if (existing >= 0) { state.records.splice(existing, 1, record); } else { state.records.push(record); }
-        if (existing < 0) historyPage = 1; saveState(); render(); const updated = existing >= 0; if (editingDate && editingDate !== date) queueSync(editingDate, 'd'); queueSync(date, 'u'); resetForm(); if (popEl) popClose();
+        if (existing < 0) historyPage = 1; saveState(); render(); const updated = existing >= 0; const base = baseOf(date); if (editingDate && editingDate !== date) queueSync(editingDate, 'd', [editBase]); queueSync(date, 'u', base); resetForm(); if (popEl) popClose();
           // z22: báo NGAY lúc lưu nếu số liệu ngày vừa nhập bất thường (trước đây thông báo "Đã lưu" che mất cảnh báo)
           const rowsNow = computedRecords(), ix = rowsNow.findIndex(r => r.date === date), al = ix >= 0 ? computeAlerts(rowsNow.slice(0, ix + 1), normalizeAlerts(state.alerts)).items.filter(x => !x.single) : [];
           if (al.length) { showToast(`Đã lưu. ⚠ ${al.map(x => x.title).join(' · ')}`, true); setTimeout(() => popOpen('alert'), 400); }
           else showToast(updated ? 'Đã cập nhật số liệu.' : 'Đã lưu số liệu trong ngày.');
       });
       ['white', 'red', 'broken', 'deaths'].forEach(key => {
-        els[key].addEventListener('focus', () => setTimeout(() => els[key].select(), 0));
+        els[key].addEventListener('focus', () => { const v = els[key].value; setTimeout(() => { if (els[key].value === v) els[key].select(); }, 0); });   // máy chậm: đã gõ số đầu rồi thì không bôi đen nữa (gõ tiếp sẽ mất số)
       });
       els.pager.addEventListener('click', event => {
         const button = event.target.closest('[data-page]'); if (!button || button.disabled) return;
@@ -6817,7 +6826,7 @@
       function loadSync() {
         try {
           const saved = JSON.parse(localStorage.getItem(SYNC_KEY));
-          if (saved && typeof saved === 'object') sync = { urlCustom: !!saved.urlCustom, url: String(saved.url || ''), token: String(saved.token || ''), role: ['admin', 'viewer', 'entry'].includes(saved.role) ? saved.role : '', mgr: !!saved.mgr, def: !!saved.def, rows: saved.rows && typeof saved.rows === 'object' ? saved.rows : {}, name: String(saved.name || ''), uid: String(saved.uid || ''), today: String(saved.today || ''), flockPending: !!saved.flockPending, pending: saved.pending && typeof saved.pending === 'object' ? saved.pending : {} };
+          if (saved && typeof saved === 'object') sync = { urlCustom: !!saved.urlCustom, url: String(saved.url || ''), token: String(saved.token || ''), role: ['admin', 'viewer', 'entry'].includes(saved.role) ? saved.role : '', mgr: !!saved.mgr, def: !!saved.def, rows: saved.rows && typeof saved.rows === 'object' ? saved.rows : {}, base: saved.base || {}, own: saved.own || {}, conf: Array.isArray(saved.conf) ? saved.conf : [], name: String(saved.name || ''), uid: String(saved.uid || ''), today: String(saved.today || ''), flockPending: !!saved.flockPending, pending: saved.pending && typeof saved.pending === 'object' ? saved.pending : {} };
         } catch (_) { /* dùng cấu hình mặc định */ }
         if (!sync.token) sync.role = '';
         if (isEntry()) subs = Object.keys(sync.pending).map(d => sync.rows && sync.rows[d]).filter(Boolean);   // số liệu nhập liệu chưa gửi được: còn nguyên sau khi tải lại app
@@ -6837,7 +6846,7 @@
         try { const r = await callScript({ action: 'login' }); if (r && r.sess && sync.token === pw) { sync.token = r.sess; saveSync(); if (syncEls.token.value === pw) syncEls.token.value = ''; } }
         catch (e) { if (isAuthError(e)) forceLogout('Mật khẩu không còn hiệu lực. Hãy đăng nhập lại.'); }   // lỗi mạng: lần mở app sau thử lại
       }
-      function saveSync() { if (sync.rows) Object.keys(sync.rows).forEach(d => { if (!sync.pending[d]) delete sync.rows[d]; }); try { localStorage.setItem(SYNC_KEY, JSON.stringify(sync)); } catch (_) { /* bỏ qua */ } }
+      function saveSync() { if (sync.base) Object.keys(sync.base).forEach(d => { if (!sync.pending[d]) delete sync.base[d]; }); if (sync.rows) Object.keys(sync.rows).forEach(d => { if (!sync.pending[d]) delete sync.rows[d]; }); try { localStorage.setItem(SYNC_KEY, JSON.stringify(sync)); } catch (_) { /* bỏ qua */ } }
       function syncReady() { return /^https:\/\/script\.google\.com\/.+\/exec$/.test(sync.url) && sync.token.length > 0; }
       function setSyncStatus(text, kind) { syncEls.status.textContent = text; syncEls.status.className = kind || ''; }
       function setSyncMessage(text, isError) { syncEls.message.textContent = text; syncEls.message.classList.toggle('error', !!isError); if (isError && text) setSyncOpen(true); }
@@ -6905,7 +6914,7 @@
       function stashSave() {
         const p = sync.pending || {}, days = Object.keys(p); if (!days.length || !sync.uid) return;
         const rows = {}; days.forEach(d => { const x = isEntry() ? subs.find(s => s.date === d) : state.records.find(s => s.date === d); if (p[d] === 'u' && x) rows[d] = x; });
-        try { localStorage.setItem(STASH_KEY, JSON.stringify({ uid: sync.uid, farm: FK, url: sync.url, p, rows, t: Date.now() })); } catch (_) { /* bộ nhớ đầy */ }
+        try { localStorage.setItem(STASH_KEY, JSON.stringify({ uid: sync.uid, farm: FK, url: sync.url, p, rows, b: sync.base, t: Date.now() })); } catch (_) { /* bộ nhớ đầy */ }
       }
       function stashBack() {
         let x = null; try { x = JSON.parse(localStorage.getItem(STASH_KEY) || 'null'); } catch (_) { /* bỏ qua */ }
@@ -6913,10 +6922,11 @@
         try { localStorage.removeItem(STASH_KEY); } catch (_) { /* bỏ qua */ }
         const days = Object.keys(x.p).filter(d => x.p[d] === 'd' || x.rows[d]).sort(); if (!days.length) return;
         if (!window.confirm(`Còn số liệu ${days.length} ngày (${days.map(formatDate).join(', ')}) nhập lúc ${timeVN(x.t)} ngày ${formatDate(new Date(x.t + 7 * 36e5).toISOString().slice(0, 10))} chưa gửi được vì phiên đăng nhập hết hạn.\n\nOK = gửi lên bây giờ.\nHuỷ = bỏ số liệu này.`)) return;
-        days.forEach(d => { sync.pending[d] = x.p[d]; const r = x.rows[d]; if (!r) return; if (isEntry()) { subs = subs.filter(s => s.date !== d).concat(r); sync.rows = { ...sync.rows, [d]: r }; } else state.records = state.records.filter(s => s.date !== d).concat(r); });
+        days.forEach(d => { sync.pending[d] = x.p[d]; if (x.b && x.b[d]) sync.base = { ...sync.base, [d]: x.b[d] }; const r = x.rows[d]; if (!r) return; if (isEntry()) { subs = subs.filter(s => s.date !== d).concat(r); sync.rows = { ...sync.rows, [d]: r }; } else state.records = state.records.filter(s => s.date !== d).concat(r); });
         changeStamp++; saveState(); saveSync();
       }
       function forceLogout(message) {
+        if (!message) sync.conf = []; sync.own = {}; $('confModal').hidden = true;
         if (message) stashSave();   // tự bấm Đăng xuất thì không cất (đã hỏi lại ở nút Đăng xuất)
         sync.role = ''; sync.mgr = false; sync.name = ''; sync.uid = ''; sync.token = ''; sync.pending = {}; sync.flockPending = false; subs = [];
         clearFin(); clearLab(); try { accessRows = []; $('accessModal').hidden = true; $('fdModal').hidden = true; $('txModal').hidden = true; $('seModal').hidden = true; salesEditDate = ''; } catch (_) { /* chưa khởi tạo */ }
@@ -6928,9 +6938,12 @@
 
       // Có thay đổi trên máy này: ghi nhớ để gửi lên Sheet (chỉ quản trị viên mới có thay đổi)
       const pendRev = {};   // lần sửa gần nhất của từng ngày: sửa tiếp trong lúc đang gửi thì vẫn còn phải gửi lần nữa
-      function queueSync(date, action) {
+      // base = (các) bản số của ngày mà người dùng đã thấy trước khi sửa; máy chủ so với sổ, khác thì không ghi mà trả về để hỏi (hai máy cùng sửa một ngày)
+      const baseOf = date => editingDate === date ? [editBase] : [null, ...(sync.own && sync.own[date] ? [sync.own[date]] : [])];   // nhập mới: ngày còn trống, hoặc đang là số chính máy này vừa ghi
+      function queueSync(date, action, base) {
         changeStamp++;
         if (!canWrite() || !syncReady()) return;
+        if (base && !sync.pending[date]) sync.base = { ...sync.base, [date]: base };
         pendRev[date] = changeStamp; sync.pending[date] = action; if (isEntry()) { const s = subs.find(x => x.date === date); if (s) sync.rows = { ...sync.rows, [date]: s }; } saveSync(); refreshSyncStatus(); flushSync();
       }
       function queueFlock() {
@@ -6938,6 +6951,34 @@
         sync.flockPending = true; saveSync();
         if (syncReady()) flushFlock();
       }
+      // ----- hai máy cùng sửa một ngày: hiện hai bộ số để người dùng chọn -----
+      const dayPut = (date, r) => { if (isEntry()) { subs = subs.filter(x => x.date !== date); if (r) subs.push({ date, by: sync.name, ...r }); } else { state.records = state.records.filter(x => x.date !== date); if (r) state.records.push(normalizeRecord({ ...r, date })); } };
+      function confAdd(c) {
+        const act = sync.pending[c.date]; if (!act) return;
+        const x = isEntry() ? subs.find(r => r.date === c.date) : state.records.find(r => r.date === c.date), mine = act === 'u' && x ? rowPayload(x) : null;
+        delete sync.pending[c.date]; changeStamp++;
+        sync.conf = [...(sync.conf || []).filter(k => !(k.date === c.date && k.farm === FK && k.uid === sync.uid)), { farm: FK, uid: sync.uid, date: c.date, mine, cur: c.cur ? { date: c.date, ...c.cur } : null }];
+        dayPut(c.date, c.cur);
+      }
+      let confNow = null;
+      function confShow() {
+        const c = (sync.conf || []).find(k => k.farm === FK && k.uid === sync.uid); confNow = c || null; $('confModal').hidden = !c; if (!c) return;
+        const { cur, mine } = c, n = (o, k) => o ? numberFormat.format(safeNumber(o[k])) : '–';
+        $('confTitle').textContent = `Ngày ${formatDate(c.date)} ${cur ? 'đã có số khác trong sổ' : 'đã bị xoá ở máy khác'}`;
+        $('confSub').textContent = mine ? (cur ? 'Máy khác vừa ghi hoặc sửa ngày này. Số vừa nhập chưa được ghi.' : 'Số vừa nhập chưa được ghi.') : 'Máy khác vừa sửa ngày này nên chưa xoá.';
+        const rows = [['Trứng trắng', 'whiteEggs'], ['Trứng đỏ', 'redEggs'], ['Trứng vỡ', 'brokenEggs'], ['Trứng huỷ', 'huyEggs'], ['Gà chết', 'deaths']].filter(([, k]) => k !== 'huyEggs' || (cur && cur[k]) || (mine && mine[k])).map(([t, k]) => [t, n(cur, k), n(mine, k), 1]);
+        if ((cur && cur.notes) || (mine && mine.notes)) rows.push(['Ghi chú', (cur && cur.notes) || '–', (mine && mine.notes) || '–', 0]);
+        $('confBody').innerHTML = rows.map(([t, a, b, num]) => `<tr class="${a !== b ? 'khac' : ''}"><td>${t}</td><td${num ? ' class="number"' : ''}>${escapeHtml(a)}</td><td${num ? ' class="number"' : ''}>${escapeHtml(b)}</td></tr>`).join('');
+        $('confKeep').textContent = cur ? 'Giữ số trong sổ' : 'Để ngày này trống'; $('confMine').textContent = mine ? 'Ghi số vừa nhập' : 'Vẫn xoá';
+      }
+      function confPick(useMine) {
+        const c = confNow; if (!c) return;
+        sync.conf = sync.conf.filter(k => k !== c); saveSync();
+        if (useMine) { dayPut(c.date, c.mine); saveState(); queueSync(c.date, c.mine ? 'u' : 'd', [c.cur]); }
+        render(); confShow(); refreshSyncStatus(); setSyncMessage('', false);
+        showToast(useMine ? `Đang ghi số vừa nhập cho ngày ${formatDate(c.date)}.` : `Ngày ${formatDate(c.date)} giữ nguyên số trong sổ.`);
+      }
+      $('confKeep').addEventListener('click', () => confPick(false)); $('confMine').addEventListener('click', () => confPick(true));
       async function flushFlock() {
         if (!isAdmin() || !sync.flockPending || !syncReady()) return;
         try { await callScript({ action: 'setConfig', initialFlock: state.initialFlock, alerts: normalizeAlerts(state.alerts) }); sync.flockPending = false; saveSync(); } catch (error) { if (isAuthError(error)) forceLogout('Mật khẩu không còn hiệu lực. Hãy đăng nhập lại.'); }
@@ -6949,17 +6990,27 @@
         syncing = true; setSyncStatus('Đang gửi…');
         const snapshot = { ...sync.pending }, rev = { ...pendRev };
         try {
-          const rows = [], deletes = [];
+          const rows = [], deletes = [], delBase = {};
           Object.entries(snapshot).filter(([date]) => !only || date === only).forEach(([date, action]) => {
             const record = action === 'u' ? (isEntry() ? subs.find(item => item.date === date) : state.records.find(item => item.date === date)) : null;
-            if (record) rows.push(rowPayload(record)); else if (action === 'd') deletes.push(date);   // chỉ xoá khi người dùng bấm Xoá
+            const base = sync.base && sync.base[date];
+            if (record) { const r = rowPayload(record); rows.push(base ? { ...r, base } : r); if (base) sync.base[date] = [...base.filter(b => JSON.stringify(b) !== JSON.stringify(r)), r].slice(-5); }   // mất mạng sau khi máy chủ đã ghi: lần gửi sau vẫn nhận ra số của chính mình
+            else if (action === 'd') { deletes.push(date); if (base) delBase[date] = base; }   // chỉ xoá khi người dùng bấm Xoá
           });
-          const result = await callScript({ action: 'sync', rows, deletes });
+          saveSync();
+          const result = await callScript({ action: 'sync', rows, deletes, delBase });
+          const lech = Array.isArray(result.conflicts) ? result.conflicts : [], bad = new Set(lech.map(c => c.date));
+          sync.own = sync.own || {}; rows.forEach(({ base, ...r }) => { if (bad.has(r.date)) return; sync.own[r.date] = r; if (rev[r.date] !== pendRev[r.date] && sync.base && sync.base[r.date]) sync.base[r.date] = [r]; });
+          deletes.forEach(d => { if (!bad.has(d)) { delete sync.own[d]; if (rev[d] !== pendRev[d] && sync.base && sync.base[d]) sync.base[d] = [null]; } });
+          Object.keys(sync.own).sort().slice(0, -10).forEach(d => delete sync.own[d]);
+          lech.forEach(confAdd);
           Object.entries(snapshot).filter(([date]) => !only || date === only).forEach(([date, action]) => { if (sync.pending[date] === action && rev[date] === pendRev[date]) delete sync.pending[date]; });
           saveSync(); if (isEntry()) render();
           const missing = result.missing || [];
           if (missing.length) { setSyncStatus('Có ngày chưa có trong Sheet', 'error'); setSyncMessage(`Sheet chưa có dòng cho ngày: ${missing.map(formatDate).join(', ')}. Hãy thêm các ngày này vào cột A của tab TRANG TRẠI Q.NINH-QB.${result.debug ? ' Chi tiết: ' + JSON.stringify(result.debug) : ''}`, true); }
+          else if (lech.length) { setSyncStatus('Cần chọn số', 'error'); setSyncMessage(`Ngày ${lech.map(c => formatDate(c.date)).join(', ')} đã có số khác trong sổ nên chưa ghi.`, true); }
           else { setSyncStatus(`Đã gửi lúc ${nowTime()}`, 'ok'); setSyncMessage('Số liệu đã được cập nhật lên Google Sheet.', false); }
+          if (lech.length) { if (popEl) popClose(); saveState(); render(); confShow(); }   // đóng cảnh báo tính theo số chưa được ghi
           syncing = false; if (only) return true;
           if (Object.keys(sync.pending).length) await flushSync();
         } catch (error) {
@@ -7030,7 +7081,7 @@
           const changed = JSON.stringify(subs) !== subsSig || recordsSignature(state.records) !== recordsSignature(records) || flock !== state.initialFlock || JSON.stringify(alerts) !== JSON.stringify(normalizeAlerts(state.alerts));
           state.records = records; state.initialFlock = flock; state.alerts = alerts; saveState(); saveSync();
           if (changed) { render(); if ((curView === 'sales' || curView === 'fin' || curView === 'tc') && !altEditing()) renderAlt(); }
-          promptSubs();
+          confShow(); promptSubs();
           refreshSyncStatus();
           if (!Object.keys(sync.pending).length) setSyncStatus(`Đã làm mới lúc ${nowTime()}`, 'ok');
           if (!manual && syncEls.message.classList.contains('error') && /^Không làm mới được/.test(syncEls.message.textContent)) setSyncMessage('', false);   // lỗi lần trước đã hết
