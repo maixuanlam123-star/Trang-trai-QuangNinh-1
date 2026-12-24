@@ -1596,7 +1596,7 @@
       </div>
     </section>
     <button type="button" class="mrow mrow-solo" id="pwaInstall" hidden><svg class="mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M12 8v6M9.5 11.5 12 14l2.5-2.5"/></svg><span class="mr-l">Cài app vào màn hình chờ</span><span class="mr-ch" aria-hidden="true">›</span></button>
-    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 23/12/2026-a<span id="srvVer"></span></p>
+    <p class="copyright">© Toàn bộ bản quyền thuộc Mai Xuân Lâm · Bản 24/12/2026-b<span id="srvVer"></span></p>
     </nav>
     <div id="menuBackdrop" aria-hidden="true"></div>
     </div>
@@ -2763,7 +2763,7 @@
         downloadFile(`trai-ga-${todayIso()}.csv`, csv, 'text/csv;charset=utf-8'); showToast('Đã xuất file CSV.');
       }
       function backup() {
-        const content = JSON.stringify({ app: 'Quản lý trại gà', version: 1, exportedAt: new Date().toISOString(), initialFlock: state.initialFlock, records: sortedRecords() }, null, 2);
+        const content = JSON.stringify({ app: 'Quản lý trại gà', version: 1, exportedAt: new Date().toISOString(), initialFlock: state.initialFlock, alerts: normalizeAlerts(state.alerts), records: sortedRecords() }, null, 2);
         downloadFile(`sao-luu-trai-ga-${todayIso()}.json`, content, 'application/json'); showToast('Đã tạo bản sao lưu.');
       }
       function isLockedDay(date) { return isEntry() && !!date && (lockedDates.includes(date) || state.records.some(item => item.date === date)); }
@@ -4528,11 +4528,17 @@
       const labGm = (T, v) => !isFinite(v) ? '—' : T.elisa ? Math.round(v).toLocaleString('vi-VN') : labF1(v);   // GMT: HI là log2 (9,1), ELISA là titer (14.875)
       const labOkLabel = T => T.elisa ? '% mẫu dương tính' : '% mẫu đạt mức ' + T.min;
       const labDays = (a, b) => Math.round((Date.UTC(+b.slice(0, 4), +b.slice(5, 7) - 1, +b.slice(8, 10)) - Date.UTC(+a.slice(0, 4), +a.slice(5, 7) - 1, +a.slice(8, 10))) / 864e5);
-      const labAddDays = (iso, n) => new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) + n * 864e5).toISOString().slice(0, 10);
+      // nhớ sẵn số thứ tự ngày ↔ chuỗi ngày: mục Xét nghiệm gọi hàm này hàng chục nghìn lần mỗi lần vẽ
+      const labDayNo = new Map(), labDayIso = new Map();
+      const labAddDays = (iso, n) => {
+        let a = labDayNo.get(iso); if (a === undefined) { a = Math.round(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 864e5); labDayNo.set(iso, a); }
+        const k = a + n; let t = labDayIso.get(k); if (t === undefined) { t = new Date(k * 864e5).toISOString().slice(0, 10); labDayIso.set(k, t); } return t;
+      };
       const labDm = iso => iso ? iso.slice(8) + '/' + iso.slice(5, 7) : '';
       const labF1 = v => (Math.round(v * 10) / 10).toString().replace('.', ',');
       // Đánh giá một kết quả: good / warn / bad
-      function labAssess(r) {
+      function labAssess(r0) {
+        const r = { ...r0 }; ['gmt', 'cv', 'pctOk'].forEach(k => { if (r[k] === null || r[k] === '') r[k] = NaN; });   // ô để trống trong Sheet là 'không có số', không phải số 0
         const T = labTypeInfo(r.type), st = labDistStats(r.dist, T.min);
         const gmt = isFinite(r.gmt) ? r.gmt : (st ? st.gmt : NaN), cv = isFinite(r.cv) ? r.cv : (st ? st.cv : NaN);
         const pctOk = st ? st.pctOk : (isFinite(r.pctOk) ? r.pctOk : NaN), n = r.n || (st ? st.n : 0);
@@ -5055,6 +5061,11 @@
       }
       // gửi lại các thao tác ghi chưa có kết quả từ lần mở app trước (cùng tài khoản, cùng máy chủ, ≤ 24 giờ) – đúng mã cũ nên không ghi trùng
       let outboxBusy = false;
+      function outboxName(p) {   // tên dễ nhận của một thao tác chờ gửi, để báo đúng khoản nào không ghi được
+        const list = [].concat(p.rows || [], p.thu || []), x = p.text ? p : list[0] || {}, amt = p.text ? Number(p.amount) || 0 : list.reduce((a, y) => a + (Number(y.amount) || 0), 0);
+        const t = (p.action === 'finClear' ? 'Xoá ' : '') + (x.text || (p.old && p.old.text) || (p.action === 'tgSettle' ? 'Tất toán sổ ' + (p.bank || p.id || '') : /^period/.test(p.action) ? 'Đợt xuất hàng' : 'Khoản thu chi'));
+        return `“${String(t).slice(0, 60)}”${amt || p.principal ? ' ' + numberFormat.format(Math.round(amt || p.principal)) + ' đ' : ''}`;
+      }
       async function outboxReplay() {
         if (outboxBusy || !sync.role || sync.def) return;
         const all = outboxRead(); if (!all.length) return;
@@ -5064,13 +5075,19 @@
         const other = all.length - mine.length;
         if (other) showToast(`Máy này còn ${other} thao tác ghi chưa xác nhận của tài khoản / máy chủ khác. Đăng nhập lại đúng tài khoản đó để gửi.`);
         if (!mine.length) return;
-        outboxBusy = true; let done = 0, bad = 0;
+        outboxBusy = true; let done = 0, busy = false; const bad = [];
         for (const x of mine) {
           try { await callScript(x.p); outboxDel(x.p.opId); done++; }
-          catch (e) { if (isAuthError(e)) break; if (e && e.srv) { outboxDel(x.p.opId); bad++; } }
+          catch (e) { if (isAuthError(e)) break; if (!e || !e.srv) continue;
+            if (e.busy) { busy = true; break; }   // máy chủ đang bận = chưa xét tới khoản này: giữ lại, lần sau gửi tiếp
+            if (e.exc && (x.n || 0) < 4) { outboxWrite(outboxRead().map(y => y.p && y.p.opId === x.p.opId ? { ...y, n: (y.n || 0) + 1 } : y)); continue; }   // Google Sheet trục trặc: thử lại ở lần mở app sau, tối đa 5 lần
+            outboxDel(x.p.opId); bad.push(outboxName(x.p) + ': ' + String(e.message || '').replace(/^Không được lưu: /, '')); }
         }
         outboxBusy = false;
-        if (done || bad) { showToast(`Đã gửi lại ${done + bad} thao tác ghi chưa xác nhận từ lần trước${bad ? ` (${bad} thao tác bị từ chối – dòng đã thay đổi)` : ''}. Không bị ghi trùng.`); loadFin(true); }
+        if (busy) setTimeout(outboxReplay, 60000);
+        if (bad.length) showToast(`Có ${bad.length} khoản nhập trước đó KHÔNG ghi được, hãy kiểm tra và nhập lại nếu cần: ${bad.slice(0, 3).join(' · ')}${bad.length > 3 ? ' …' : ''}`, true);
+        else if (done) showToast(`Đã gửi lại ${done} thao tác ghi chưa xác nhận từ lần trước. Không bị ghi trùng.`);
+        if (done || bad.length) loadFin(true);
       }
       // ---------- sửa giá: hiện NGAY trên màn hình, ghi vào Sheet ở nền; lỗi thì hoàn lại ----------
       let salesPatches = [];   // các thay đổi chưa được Sheet xác nhận: [{ id, apply(rows) }]
@@ -5877,7 +5894,7 @@
         // Hiện kết quả ngay, rồi mới gửi lên máy chủ (nếu lỗi thì khôi phục)
         subs = subs.filter(s => s.date !== date); render();
         try {
-          await callScript({ action: kind === 'approve' ? 'approve' : 'rejectSub', date });
+          await callScript({ action: kind === 'approve' ? 'approve' : 'rejectSub', date, at: target && target.at || undefined });
           showToast(kind === 'approve' ? 'Đã duyệt và ghi vào sổ.' : 'Đã từ chối số liệu.');
           closeApprove(); apvBusy = false;
         } catch (error) {
@@ -5952,9 +5969,9 @@
         try {
           const backupData = JSON.parse(await file.text());
           if (!backupData || !Array.isArray(backupData.records)) throw new Error('invalid');
-          if (!window.confirm('Việc nhập bản sao sẽ thay thế dữ liệu hiện có trên máy này. Tiếp tục?')) return;
-          state = { version: DATA_VERSION, initialFlock: safeNumber(backupData.initialFlock), records: backupData.records.filter(validRecord).map(normalizeRecord) };
-          saveState(); resetForm(); render(); showToast(`Đã nhập ${state.records.length} bản ghi.`);
+          if (!window.confirm('Mở bản sao để xem trên MÁY NÀY? Sổ trên Google Sheet không đổi; lần làm mới tiếp theo app sẽ hiện lại số liệu trong sổ.\n\nMuốn đưa bản sao vào sổ: mở xong bấm Gửi toàn bộ dữ liệu trong Menu.')) return;
+          state = { version: DATA_VERSION, initialFlock: safeNumber(backupData.initialFlock), records: backupData.records.filter(validRecord).map(normalizeRecord), alerts: normalizeAlerts(backupData.alerts || state.alerts) };
+          saveState(); resetForm(); render(); showToast(`Đã mở ${state.records.length} ngày từ bản sao trên máy này. Sổ trên Google Sheet chưa đổi.`);
         } catch (_) { showToast('Không đọc được file sao lưu. Hãy chọn file JSON được tạo từ ứng dụng này.', true); }
         finally { els.importFile.value = ''; }
       });
@@ -6800,16 +6817,17 @@
       function loadSync() {
         try {
           const saved = JSON.parse(localStorage.getItem(SYNC_KEY));
-          if (saved && typeof saved === 'object') sync = { urlCustom: !!saved.urlCustom, url: String(saved.url || ''), token: String(saved.token || ''), role: ['admin', 'viewer', 'entry'].includes(saved.role) ? saved.role : '', mgr: !!saved.mgr, def: !!saved.def, name: String(saved.name || ''), uid: String(saved.uid || ''), today: String(saved.today || ''), flockPending: !!saved.flockPending, pending: saved.pending && typeof saved.pending === 'object' ? saved.pending : {} };
+          if (saved && typeof saved === 'object') sync = { urlCustom: !!saved.urlCustom, url: String(saved.url || ''), token: String(saved.token || ''), role: ['admin', 'viewer', 'entry'].includes(saved.role) ? saved.role : '', mgr: !!saved.mgr, def: !!saved.def, rows: saved.rows && typeof saved.rows === 'object' ? saved.rows : {}, name: String(saved.name || ''), uid: String(saved.uid || ''), today: String(saved.today || ''), flockPending: !!saved.flockPending, pending: saved.pending && typeof saved.pending === 'object' ? saved.pending : {} };
         } catch (_) { /* dùng cấu hình mặc định */ }
         if (!sync.token) sync.role = '';
+        if (isEntry()) subs = Object.keys(sync.pending).map(d => sync.rows && sync.rows[d]).filter(Boolean);   // số liệu nhập liệu chưa gửi được: còn nguyên sau khi tải lại app
         if (!sync.url && DEFAULT_SYNC_URL) sync.url = DEFAULT_SYNC_URL;
         // mọi máy dùng chung MỘT máy chủ: địa chỉ cũ còn lưu trong máy (từ trước khi cài sẵn) → chuyển về địa chỉ cài sẵn; chỉ giữ địa chỉ khác nếu người dùng tự đổi
         if (DEFAULT_SYNC_URL && sync.url !== DEFAULT_SYNC_URL && !sync.urlCustom) { sync.url = DEFAULT_SYNC_URL; try { localStorage.setItem(SYNC_KEY, JSON.stringify(sync)); } catch (_) { /* bỏ qua */ } }
         if (!DEFAULT_SYNC_URL) $('syncUrlBox').hidden = false;   // z18: app đã cài sẵn địa chỉ máy chủ → không hiện ô nhập / nút đổi địa chỉ (chỉ hiện khi bản build chưa có địa chỉ)
         $('syncUrlChg').addEventListener('click', () => { $('syncUrlBox').hidden = false; $('syncUrlChg').hidden = true; syncEls.url.focus(); syncEls.url.select(); });
         syncEls.url.value = sync.url; syncEls.token.value = isSess(sync.token) ? '' : sync.token;   // A11: ô mật khẩu không hiện mã phiên
-        applyRole(); refreshSyncStatus();
+        applyRole(); refreshSyncStatus(); if (isEntry() && subs.length) render();
       }
       // A11: máy lưu MÃ PHIÊN ('s1.…') do máy chủ cấp, không lưu mật khẩu. Máy còn lưu mật khẩu (bản cũ) → tự đổi sang phiên.
       const isSess = t => String(t || '').indexOf('s1.') === 0;
@@ -6819,7 +6837,7 @@
         try { const r = await callScript({ action: 'login' }); if (r && r.sess && sync.token === pw) { sync.token = r.sess; saveSync(); if (syncEls.token.value === pw) syncEls.token.value = ''; } }
         catch (e) { if (isAuthError(e)) forceLogout('Mật khẩu không còn hiệu lực. Hãy đăng nhập lại.'); }   // lỗi mạng: lần mở app sau thử lại
       }
-      function saveSync() { try { localStorage.setItem(SYNC_KEY, JSON.stringify(sync)); } catch (_) { /* bỏ qua */ } }
+      function saveSync() { if (sync.rows) Object.keys(sync.rows).forEach(d => { if (!sync.pending[d]) delete sync.rows[d]; }); try { localStorage.setItem(SYNC_KEY, JSON.stringify(sync)); } catch (_) { /* bỏ qua */ } }
       function syncReady() { return /^https:\/\/script\.google\.com\/.+\/exec$/.test(sync.url) && sync.token.length > 0; }
       function setSyncStatus(text, kind) { syncEls.status.textContent = text; syncEls.status.className = kind || ''; }
       function setSyncMessage(text, isError) { syncEls.message.textContent = text; syncEls.message.classList.toggle('error', !!isError); if (isError && text) setSyncOpen(true); }
@@ -6865,7 +6883,7 @@
           throw new Error(error && error.name === 'AbortError' ? 'Google phản hồi quá lâu (quá 60 giây). Hãy thử lại.' : (error instanceof SyntaxError ? 'Google trả về trang lỗi (có thể đang bận hoặc cần triển khai lại). Hãy thử lại sau vài giây.' : 'Không kết nối được máy chủ Google (mạng chập chờn hoặc Google đang bận). App sẽ tự thử lại.'));
         } finally { if (timer) clearTimeout(timer); }
         perfAdd(payload.action, Date.now() - t0, !!data.ok);
-        if (!data.ok) { const e = new Error(data.error || 'Google Sheet báo lỗi'); e.srv = true; e.conflict = !!data.conflict; throw e; }   // máy chủ đã chạy và trả lời: kết quả chắc chắn
+        if (!data.ok) { const e = new Error(data.error || 'Google Sheet báo lỗi'); e.srv = true; e.busy = !!data.busy; e.exc = !!data.exc; e.conflict = !!data.conflict; throw e; }   // máy chủ đã chạy và trả lời: kết quả chắc chắn
         if (!rd && data.farm && sentBody.farm && data.farm !== String(sentBody.farm).toUpperCase()) { const e = new Error('Máy chủ ghi vào trại ' + data.farm + ' thay vì ' + sentBody.farm + '. Hãy báo quản trị viên kiểm tra.'); e.srv = true; throw e; }   // đối chiếu trại thực tế
         if (data.cat && Array.isArray(data.cat.farms)) catSet(data.cat);
         return data;
@@ -6882,7 +6900,24 @@
       function isAuthError(error) { return /Sai mã bảo mật/.test(String(error && error.message)); }
 
       // Xóa phiên đăng nhập và số liệu lưu tạm trên máy này
+      // Phiên hết hạn / mật khẩu đổi khi còn số liệu chưa gửi: cất riêng theo tài khoản, đăng nhập lại đúng người đó thì hỏi gửi tiếp
+      const STASH_KEY = 'trai-v1-chua-gui';
+      function stashSave() {
+        const p = sync.pending || {}, days = Object.keys(p); if (!days.length || !sync.uid) return;
+        const rows = {}; days.forEach(d => { const x = isEntry() ? subs.find(s => s.date === d) : state.records.find(s => s.date === d); if (p[d] === 'u' && x) rows[d] = x; });
+        try { localStorage.setItem(STASH_KEY, JSON.stringify({ uid: sync.uid, farm: FK, url: sync.url, p, rows, t: Date.now() })); } catch (_) { /* bộ nhớ đầy */ }
+      }
+      function stashBack() {
+        let x = null; try { x = JSON.parse(localStorage.getItem(STASH_KEY) || 'null'); } catch (_) { /* bỏ qua */ }
+        if (!x || !x.p || x.uid !== sync.uid || x.farm !== FK || x.url !== sync.url || !canWrite()) return;
+        try { localStorage.removeItem(STASH_KEY); } catch (_) { /* bỏ qua */ }
+        const days = Object.keys(x.p).filter(d => x.p[d] === 'd' || x.rows[d]).sort(); if (!days.length) return;
+        if (!window.confirm(`Còn số liệu ${days.length} ngày (${days.map(formatDate).join(', ')}) nhập lúc ${timeVN(x.t)} ngày ${formatDate(new Date(x.t + 7 * 36e5).toISOString().slice(0, 10))} chưa gửi được vì phiên đăng nhập hết hạn.\n\nOK = gửi lên bây giờ.\nHuỷ = bỏ số liệu này.`)) return;
+        days.forEach(d => { sync.pending[d] = x.p[d]; const r = x.rows[d]; if (!r) return; if (isEntry()) { subs = subs.filter(s => s.date !== d).concat(r); sync.rows = { ...sync.rows, [d]: r }; } else state.records = state.records.filter(s => s.date !== d).concat(r); });
+        changeStamp++; saveState(); saveSync();
+      }
       function forceLogout(message) {
+        if (message) stashSave();   // tự bấm Đăng xuất thì không cất (đã hỏi lại ở nút Đăng xuất)
         sync.role = ''; sync.mgr = false; sync.name = ''; sync.uid = ''; sync.token = ''; sync.pending = {}; sync.flockPending = false; subs = [];
         clearFin(); clearLab(); try { accessRows = []; $('accessModal').hidden = true; $('fdModal').hidden = true; $('txModal').hidden = true; $('seModal').hidden = true; salesEditDate = ''; } catch (_) { /* chưa khởi tạo */ }
         state = { version: DATA_VERSION, initialFlock: 0, records: [], alerts: { ...DEFAULT_ALERTS } }; saveState(); saveSync();
@@ -6892,10 +6927,11 @@
       }
 
       // Có thay đổi trên máy này: ghi nhớ để gửi lên Sheet (chỉ quản trị viên mới có thay đổi)
+      const pendRev = {};   // lần sửa gần nhất của từng ngày: sửa tiếp trong lúc đang gửi thì vẫn còn phải gửi lần nữa
       function queueSync(date, action) {
         changeStamp++;
         if (!canWrite() || !syncReady()) return;
-        sync.pending[date] = action; saveSync(); refreshSyncStatus(); flushSync();
+        pendRev[date] = changeStamp; sync.pending[date] = action; if (isEntry()) { const s = subs.find(x => x.date === date); if (s) sync.rows = { ...sync.rows, [date]: s }; } saveSync(); refreshSyncStatus(); flushSync();
       }
       function queueFlock() {
         changeStamp++; if (!isAdmin()) return;
@@ -6906,34 +6942,46 @@
         if (!isAdmin() || !sync.flockPending || !syncReady()) return;
         try { await callScript({ action: 'setConfig', initialFlock: state.initialFlock, alerts: normalizeAlerts(state.alerts) }); sync.flockPending = false; saveSync(); } catch (error) { if (isAuthError(error)) forceLogout('Mật khẩu không còn hiệu lực. Hãy đăng nhập lại.'); }
       }
-      async function flushSync() {
+      // only: chỉ gửi một ngày (khi cả gói bị từ chối thì gửi lại từng ngày để biết đúng ngày nào sai)
+      let refused = null;   // đang gửi lại từng ngày: gom các ngày bị từ chối để báo một lần
+      async function flushSync(only) {
         if (syncing || !canWrite() || !syncReady() || !Object.keys(sync.pending).length) return;
         syncing = true; setSyncStatus('Đang gửi…');
-        const snapshot = { ...sync.pending };
+        const snapshot = { ...sync.pending }, rev = { ...pendRev };
         try {
           const rows = [], deletes = [];
-          Object.entries(snapshot).forEach(([date, action]) => {
+          Object.entries(snapshot).filter(([date]) => !only || date === only).forEach(([date, action]) => {
             const record = action === 'u' ? (isEntry() ? subs.find(item => item.date === date) : state.records.find(item => item.date === date)) : null;
-            if (record) rows.push(rowPayload(record)); else deletes.push(date);
+            if (record) rows.push(rowPayload(record)); else if (action === 'd') deletes.push(date);   // chỉ xoá khi người dùng bấm Xoá
           });
           const result = await callScript({ action: 'sync', rows, deletes });
-          Object.entries(snapshot).forEach(([date, action]) => { if (sync.pending[date] === action) delete sync.pending[date]; });
+          Object.entries(snapshot).filter(([date]) => !only || date === only).forEach(([date, action]) => { if (sync.pending[date] === action && rev[date] === pendRev[date]) delete sync.pending[date]; });
           saveSync(); if (isEntry()) render();
           const missing = result.missing || [];
           if (missing.length) { setSyncStatus('Có ngày chưa có trong Sheet', 'error'); setSyncMessage(`Sheet chưa có dòng cho ngày: ${missing.map(formatDate).join(', ')}. Hãy thêm các ngày này vào cột A của tab TRANG TRẠI Q.NINH-QB.${result.debug ? ' Chi tiết: ' + JSON.stringify(result.debug) : ''}`, true); }
           else { setSyncStatus(`Đã gửi lúc ${nowTime()}`, 'ok'); setSyncMessage('Số liệu đã được cập nhật lên Google Sheet.', false); }
-          syncing = false;
+          syncing = false; if (only) return true;
           if (Object.keys(sync.pending).length) await flushSync();
         } catch (error) {
           syncing = false;
           if (isAuthError(error)) { forceLogout('Mật khẩu không còn hiệu lực. Hãy đăng nhập lại.'); return; }
           if (/^Không được lưu/.test(String(error.message))) {
-            // Máy chủ từ chối hẳn (không phải lỗi mạng): bỏ số liệu chờ gửi, tải lại số liệu thật từ Sheet
-            sync.pending = {}; saveSync(); setSyncStatus('Chưa lưu được', 'error'); setSyncMessage(error.message, true); showToast(error.message, true);
+            // Máy chủ từ chối hẳn (không phải lỗi mạng): chỉ bỏ ĐÚNG ngày bị từ chối, các ngày khác vẫn gửi
+            const days = only ? [only] : Object.keys(snapshot);
+            if (days.length > 1) {
+              refused = []; for (const d of days) if (sync.pending[d] && await flushSync(d) === null) break;
+              const bad = refused; refused = null; if (bad.length) { const t = bad.join(' · '); setSyncStatus('Chưa lưu được', 'error'); setSyncMessage(t, true); showToast(t, true); pullSync(); }
+              return;
+            }
+            days.forEach(d => { if (rev[d] === pendRev[d]) delete sync.pending[d]; });
+            saveSync(); const why = days.length ? `Ngày ${formatDate(days[0])}: ${error.message}` : error.message;
+            if (refused) { refused.push(why); return false; }
+            setSyncStatus('Chưa lưu được', 'error'); setSyncMessage(why, true); showToast(why, true);
             pullSync(); return;
           }
           refreshSyncStatus();
           setSyncMessage(`Chưa gửi được (${error.message}). App sẽ tự thử lại khi có mạng hoặc ở lượt làm mới tiếp theo.`, true);
+          return null;
         }
       }
 
@@ -7010,7 +7058,7 @@
         if (a.length < 6) { altMsg($('pwMsg'), 'Mật khẩu phải có ít nhất 6 ký tự.', true); return; }
         if (a !== b) { altMsg($('pwMsg'), 'Hai lần nhập không giống nhau.', true); return; }
         $('pwSave').disabled = true; altMsg($('pwMsg'), 'Đang lưu…');
-        try { const wasDef = !!sync.def; const pr = await callScript({ action: 'passChange', pass: a }); sync.token = pr && pr.sess ? String(pr.sess) : a; sync.def = false; saveSync(); syncEls.token.value = ''; pwClose(); showToast('Đã đổi mật khẩu. Lần sau đăng nhập bằng mật khẩu mới.'); if (wasDef) { applyRole(); render(); setSyncMessage('Đã đổi mật khẩu. Đang tải số liệu…', false); pullSync(true); loadFin(true); loadLab(); } }
+        try { const wasDef = !!sync.def; const pr = await callScript({ action: 'passChange', pass: a }); sync.token = pr && pr.sess ? String(pr.sess) : a; sync.def = false; saveSync(); syncEls.token.value = ''; pwClose(); showToast('Đã đổi mật khẩu. Lần sau đăng nhập bằng mật khẩu mới.'); if (wasDef) { applyRole(); render(); setSyncMessage('Đã đổi mật khẩu. Đang tải số liệu…', false); stashBack(); pullSync(true); loadFin(true); loadLab(); } }
         catch (error) { $('pwSave').disabled = false; altMsg($('pwMsg'), String(error && error.message || error).replace(/^Không được lưu: /, ''), true); }
       });
       let usersData = [];
@@ -7079,7 +7127,7 @@
           if (sync.role === 'admin' && window.Notification && Notification.permission === 'default') { try { Notification.requestPermission(); } catch (_) { /* bỏ qua */ } }
           setSyncMessage(`Đã đăng nhập với quyền ${sync.role === 'admin' ? (sync.mgr ? 'quản lý' : 'quản trị') : sync.role === 'entry' ? 'nhập liệu' : 'chỉ xem'}. Đang tải số liệu…`, false);
           if (sync.def) { clearFin(); clearLab(); applyRole(); render(); setTimeout(() => pwOpenModal(true), 300); setSyncMessage('Bạn đang dùng mật khẩu tạm. Hãy đổi mật khẩu để bắt đầu dùng app.', true); }
-          else { if (!isEntry()) loadFin(); await pullSync(true); }   // tải Trang trại và Xuất hàng/Thu chi CÙNG LÚC
+          else { stashBack(); if (!isEntry()) loadFin(); await pullSync(true); }   // tải Trang trại và Xuất hàng/Thu chi CÙNG LÚC
         } catch (error) {
           if (my !== loginSeq) return;
           syncEls.login.disabled = false; syncEls.login.textContent = lbl;
