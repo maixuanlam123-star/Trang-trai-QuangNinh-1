@@ -47,7 +47,7 @@ const ENTRIES = {
 };
 const DEFAULT_PASS = 'admin';
 const APP_URL = 'https://maixuanlam123-star.github.io/Trang-trai-QuangNinh-1/';   // máy chủ V1 (Sheet "Gà Đẻ Trứng QB") – mã nguồn như V2
-const SERVER_VERSION = '24/12/2026-b';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
+const SERVER_VERSION = '24/12/2026-c';   // tăng mỗi lần sửa Code.gs – app hiện ở cuối menu để biết máy chủ đã nhận bản mới
 const DEFAULT_FLOCK = 38950;   // Số gà đầu kỳ mặc định khi chưa ai lưu
 
 const ROLE_KEYS = ['admin', 'mgr', 'viewer', 'entry'];
@@ -422,6 +422,20 @@ function writeEntryRow_(sheet, row, r, by) {
   sheet.getRange(row, COL.by).setValue(lit_(by));
   SpreadsheetApp.flush();
 }
+// Hai máy cùng sửa một ngày: app gửi kèm `base` = (các) bản số người dùng đã thấy lúc bắt đầu sửa (null = lúc đó ngày còn trống).
+// Sổ đang có số khác hẳn → KHÔNG ghi, trả số đang có để app hỏi người dùng. App cũ không gửi `base` → ghi như trước.
+function dayLech_(base, cur, next) {
+  if (!Array.isArray(base)) return false;
+  const k = function (x) { return x ? [x.whiteEggs, x.redEggs, x.brokenEggs, x.huyEggs, x.deaths].map(num_).join('|') + '|' + String(x.notes || '').slice(0, 240).trim() : ''; };
+  const c = k(cur);
+  return c !== k(next) && !base.some(function (b) { return k(b) === c; });
+}
+function dayCur_(r) {   // r = các ô từ cột Chết trở đi; chưa nhập trứng trắng = ngày còn trống (giống 'list')
+  const o = function (c) { return r[c - COL.deaths]; };
+  if (o(COL.white) === '' || o(COL.white) === null || !isFinite(Number(o(COL.white)))) return null;
+  return { whiteEggs: num_(o(COL.white)), redEggs: num_(o(COL.red)), brokenEggs: num_(o(COL.broken)), huyEggs: num_(o(COL.huy)), deaths: num_(o(COL.deaths)), notes: String(o(COL.notes) || '') };
+}
+
 function reject_(message) { return out_({ ok: false, error: 'Không được lưu: ' + message }); }
 
 function out_(obj) {
@@ -1453,7 +1467,7 @@ function handle_(token, body) {
       const list = body.rows || [];
       if (!list.length) return out_({ ok: true, updated: 0, missing: [] });
       if (list.length > 31) return reject_('gửi quá nhiều ngày cùng lúc.');
-      const p = PropertiesService.getScriptProperties(), today = todayVn_(), subs = loadSubs_(p), accept = [], locked = loadLocked_(p);
+      const p = PropertiesService.getScriptProperties(), today = todayVn_(), subs = loadSubs_(p), accept = [], conflicts = [], locked = loadLocked_(p);
       for (let i = 0; i < list.length; i++) {
         const r = list[i], d = String(r.date || '');
         if (!isDate_(d)) return reject_('ngày không hợp lệ.');
@@ -1462,6 +1476,7 @@ function handle_(token, body) {
         if (subs[d] && subs[d].by !== who.name) return reject_('ngày ' + d.split('-').reverse().join('/') + ' đã có số liệu do ' + subs[d].by + ' gửi, đang chờ quản trị viên duyệt.');
         const v = [r.whiteEggs, r.redEggs, r.brokenEggs, r.deaths].map(Number);
         if (v.some(function (x) { return !isFinite(x) || x < 0 || x > 1000000; })) return reject_('số liệu không hợp lệ.');
+        if (subs[d] && dayLech_(r.base, subs[d], r)) { const c = subs[d]; conflicts.push({ date: d, cur: { whiteEggs: num_(c.whiteEggs), redEggs: num_(c.redEggs), brokenEggs: num_(c.brokenEggs), huyEggs: 0, deaths: num_(c.deaths), notes: String(c.notes || '') } }); continue; }
         accept.push(r);
       }
       accept.forEach(function (r) {
@@ -1469,7 +1484,7 @@ function handle_(token, body) {
       });
       if (encodeURIComponent(JSON.stringify(subs)).replace(/%[0-9A-F]{2}/g, 'x').length > 8800) return reject_('đang có quá nhiều ngày chờ duyệt. Hãy nhờ quản trị viên duyệt bớt rồi gửi lại.');   // hàng chờ nằm trong một khoá ≤ 9 KB
       if (accept.length) saveSubs_(p, subs);
-      return out_({ ok: true, updated: accept.length, missing: [] });
+      return out_({ ok: true, updated: accept.length, missing: [], conflicts: conflicts });
     }
 
     // 'list' của quản trị / chỉ xem: dùng nguyên kết quả đã tính (theo đời dữ liệu) → không phải mở Google Sheet
@@ -1545,7 +1560,7 @@ function handle_(token, body) {
     }
 
     // Ghi số liệu: chỉ ghi những dòng thật sự thay đổi
-    const missing = [];
+    const missing = [], conflicts = [];
     let updated = 0;
     const rows = body.rows || [];
     if (rows.length && !String(sheet.getRange(2, COL.notes).getValue() || '').trim()) {
@@ -1559,7 +1574,8 @@ function handle_(token, body) {
     rows.forEach(function (r) {
       const row = dates.rowOf[r.date];
       if (!row) { missing.push(r.date); return; }
-      const cur = current[row - FIRST_ROW];
+      const cur = current[row - FIRST_ROW], has = dayCur_(cur);
+      if (dayLech_(r.base, has, r)) { conflicts.push({ date: r.date, cur: has }); return; }
       const red = num_(r.redEggs), broken = num_(r.brokenEggs), huy = num_(r.huyEggs);
       const next = [num_(r.deaths), num_(r.whiteEggs), red || '', broken || '', huy || ''];
       const note = String(r.notes || '');
@@ -1574,6 +1590,8 @@ function handle_(token, body) {
     (body.deletes || []).forEach(function (d) {
       const row = dates.rowOf[d];
       if (!row) return;
+      const has = dayCur_(current[row - FIRST_ROW]);
+      if (dayLech_((body.delBase || {})[d], has, null)) { conflicts.push({ date: d, cur: has }); return; }
       sheet.getRange(row, COL.deaths, 1, 5).setValues([[0, '', '', '', '']]);
       sheet.getRange(row, COL.notes).setValue('');
       sheet.getRange(row, COL.by).setValue('');
@@ -1582,7 +1600,7 @@ function handle_(token, body) {
 
     SpreadsheetApp.flush();
     if (rows.length || (body.deletes || []).length) props.deleteProperty(fk_('lockedDates'));   // quản trị viên vừa ghi/xóa: tính lại danh sách ngày đã khóa ở lần sau
-    const result = { ok: true, updated: updated, missing: missing };
+    const result = { ok: true, updated: updated, missing: missing, conflicts: conflicts };
     if (missing.length && !updated) {
       result.debug = {
         dongDauTien: FIRST_ROW,
